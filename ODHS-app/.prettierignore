@@ -7,3 +7,6 @@ bun.lockb
 
 # Miscellaneous
 /static/
+
+# React Native partner app has its own tooling
+/partner-app/

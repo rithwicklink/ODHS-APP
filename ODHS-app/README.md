@@ -1,3 +1,14 @@
+# KozhiCare
+
+On-demand home services for Kozhikode, Kerala.
+
+| App | Path | Stack | Audience |
+| --- | --- | --- | --- |
+| Customer web app | `/` (this folder) | SvelteKit · Svelte 5 · Tailwind | Customers booking services and buying supplies |
+| **Partner mobile app** | [`partner-app/`](partner-app/README.md) | React Native · Expo · TypeScript | Agencies and individual pros registering their services |
+
+---
+
 # sv
 
 Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
