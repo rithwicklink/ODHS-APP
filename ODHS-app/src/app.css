@@ -1,0 +1,13 @@
+@import "tailwindcss";
+
+/* Force Tailwind to use the .dark class for dark mode */
+@variant dark (&:where(.dark, .dark *));
+
+@theme {
+  /* You can add custom brand colors here later */
+}
+
+/* Ensure smooth background color transitions globally */
+html {
+  transition: background-color 0.5s ease;
+}
