@@ -117,7 +117,7 @@ export default function EditService() {
 			<Field label="What's included (one per line)" value={inclusions} onChangeText={setInclusions} multiline placeholder={'Inspection & diagnosis\n30-day service warranty'} />
 
 			<Card style={{ paddingVertical: space.xs }}>
-				<Toggle value={active} onChange={setActive} label="Live on KozhiCare" description="Customers can find and book this service" />
+				<Toggle value={active} onChange={setActive} label="Live on Need" description="Customers can find and book this service" />
 				<Toggle value={availableToday} onChange={setAvailableToday} label="Same-day bookings" description="Show as available today and accept express slots" />
 			</Card>
 

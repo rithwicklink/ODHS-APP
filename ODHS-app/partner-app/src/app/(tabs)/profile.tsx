@@ -53,11 +53,11 @@ export default function Profile() {
 			</Card>
 
 			<Card style={{ paddingVertical: space.xs }}>
-				<MenuItem icon="help-buoy-outline" label="Partner support" detail="Call or WhatsApp the partner desk" onPress={() => Alert.alert('Partner support', 'Mon–Sat, 8 AM – 8 PM\npartners@kozhicare.example')} />
+				<MenuItem icon="help-buoy-outline" label="Partner support" detail="Call or WhatsApp the partner desk" onPress={() => Alert.alert('Partner support', 'Mon–Sat, 8 AM – 8 PM\npartners@need.example')} />
 				<MenuItem icon="log-out-outline" label="Log out" danger onPress={confirmSignOut} last />
 			</Card>
 
-			<Text style={{ color: c.textMuted, fontSize: 11, textAlign: 'center' }}>KozhiCare Partner v1.0.0</Text>
+			<Text style={{ color: c.textMuted, fontSize: 11, textAlign: 'center' }}>Need Partner v1.0.0</Text>
 		</Screen>
 	);
 }

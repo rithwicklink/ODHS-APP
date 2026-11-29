@@ -47,7 +47,7 @@
 				<div class="w-9 h-9 rounded-full bg-black dark:bg-white text-white dark:text-black flex items-center justify-center text-sm font-black shadow-md">
 					K
 				</div>
-				<span>KozhiCare<span class="text-amber-500">.</span></span>
+				<span>Need<span class="text-amber-500">.</span></span>
 			</a>
 
 			<!-- Center Navigation Pills (HOME, SERVICES, SALES) -->

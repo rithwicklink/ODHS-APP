@@ -155,7 +155,7 @@ export const usePartnerStore = create<PartnerState>()(
 			addPayout: (payout) => set({ payouts: [payout, ...get().payouts] })
 		}),
 		{
-			name: 'kozhicare-partner',
+			name: 'need-partner',
 			version: 1,
 			storage: createJSONStorage(() => AsyncStorage),
 			// Live pings are ephemeral; partners always come back offline.

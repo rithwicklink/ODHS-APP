@@ -1,5 +1,5 @@
 /**
- * Domain model for the KozhiCare Partner app.
+ * Domain model for the Need Partner app.
  *
  * These types deliberately mirror the customer web app (SvelteKit, `../src/lib`)
  * so both sides speak the same language:

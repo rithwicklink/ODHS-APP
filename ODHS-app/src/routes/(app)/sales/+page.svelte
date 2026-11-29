@@ -94,7 +94,7 @@
 	<section class="flex flex-col xl:flex-row xl:items-end justify-between gap-6">
 		<div>
 			<span class="text-xs font-extrabold uppercase tracking-widest text-amber-500">
-				KozhiCare Marketplace
+				Need Marketplace
 			</span>
 			<h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight mt-1">
 				Home & Repair Store

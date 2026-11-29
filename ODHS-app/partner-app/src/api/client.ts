@@ -13,7 +13,7 @@ import type { Job, PartnerProfile, PartnerService } from '@/types/domain';
 import { randomId } from '@/utils/format';
 
 export const API_BASE_URL: string =
-	(Constants.expoConfig?.extra as { apiBaseUrl?: string } | undefined)?.apiBaseUrl ?? 'https://api.kozhicare.example/v1';
+	(Constants.expoConfig?.extra as { apiBaseUrl?: string } | undefined)?.apiBaseUrl ?? 'https://api.need.example/v1';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -52,7 +52,7 @@ export const partnerApi = {
 
 	async uploadDocument(_kind: string): Promise<{ url: string }> {
 		await wait(700);
-		return { url: `https://files.kozhicare.example/${Date.now()}` };
+		return { url: `https://files.need.example/${Date.now()}` };
 	},
 
 	async requestPayout(amount: number): Promise<{ reference: string }> {

@@ -189,7 +189,7 @@ export default function Register() {
 			{step === 1 && (
 				<>
 					<Title>{isAgency ? 'Agency details' : 'About you'}</Title>
-					<Subtitle>Customers see your business name and rating in the KozhiCare app.</Subtitle>
+					<Subtitle>Customers see your business name and rating in the Need app.</Subtitle>
 					<Field label={isAgency ? 'Agency name' : 'Display name'} icon="storefront-outline" value={businessName} onChangeText={setBusinessName} placeholder={isAgency ? 'Malabar Deep Cleaners' : 'Rajan K. (Master Electrician)'} />
 					<Field label={isAgency ? 'Owner / manager name' : 'Full legal name'} icon="person-outline" value={ownerName} onChangeText={setOwnerName} placeholder="Full name as on Aadhaar" />
 					<Field label="Email (optional)" icon="mail-outline" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" placeholder="you@business.com" error={email && !isValidEmail(email) ? 'Enter a valid email' : undefined} />
@@ -249,7 +249,7 @@ export default function Register() {
 			{step === 3 && (
 				<>
 					<Title>Starter services</Title>
-					<Subtitle>We’ve pre-filled popular services from the KozhiCare catalogue. You can edit prices and add your own later.</Subtitle>
+					<Subtitle>We’ve pre-filled popular services from the Need catalogue. You can edit prices and add your own later.</Subtitle>
 					{templates.map((t) => {
 						const on = pickedTemplates.includes(t.name);
 						return (
@@ -273,7 +273,7 @@ export default function Register() {
 			{step === 4 && (
 				<>
 					<Title>KYC & payouts</Title>
-					<Subtitle>Documents are reviewed by the KozhiCare team, usually within 24 hours.</Subtitle>
+					<Subtitle>Documents are reviewed by the Need team, usually within 24 hours.</Subtitle>
 					<Card style={{ gap: 4, paddingVertical: space.sm }}>
 						{documents.map((d) => (
 							<Row key={d.kind} style={{ paddingVertical: 10 }} gap={12}>
@@ -315,7 +315,7 @@ export default function Register() {
 						<ReviewRow label="Payout account" value={`${maskAccount(accountNumber)} · ${ifsc}`} />
 					</Card>
 					<Text style={{ color: c.textMuted, fontSize: 12, textAlign: 'center' }}>
-						By submitting you agree to the KozhiCare Partner terms and the {Math.round(COMMISSION_RATE * 100)}% platform commission on completed jobs.
+						By submitting you agree to the Need Partner terms and the {Math.round(COMMISSION_RATE * 100)}% platform commission on completed jobs.
 					</Text>
 				</>
 			)}

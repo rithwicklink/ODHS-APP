@@ -1,14 +1,14 @@
 {
   "expo": {
-    "name": "KozhiCare Partner",
-    "slug": "kozhicare-partner",
+    "name": "Need Partner",
+    "slug": "need-partner",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.kozhicare.partner"
+      "bundleIdentifier": "com.need.partner"
     },
     "android": {
       "adaptiveIcon": {
@@ -18,7 +18,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.kozhicare.partner"
+      "package": "com.need.partner"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -26,7 +26,7 @@
     "plugins": [
       "expo-router"
     ],
-    "scheme": "kozhicare-partner",
+    "scheme": "need-partner",
     "experiments": {
       "typedRoutes": false
     }

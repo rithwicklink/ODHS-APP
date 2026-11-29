@@ -1,6 +1,6 @@
-# KozhiCare Partner (React Native)
+# Need Partner (React Native)
 
-The mobile twin of the KozhiCare customer web app in the repository root. This app
+The mobile twin of the Need customer web app in the repository root. This app
 is for **service agencies and individual professionals** (cleaners, plumbers,
 electricians, AC technicians) in Kozhikode. They register their business, list services,
 receive live job requests from customers, and track earnings. The customer
@@ -69,7 +69,7 @@ This app mirrors its domain model so a shared backend can serve both:
 
 ```
 partner-app/
-├── app.json, eas.json         Expo + EAS build config (Android package com.kozhicare.partner)
+├── app.json, eas.json         Expo + EAS build config (Android package com.need.partner)
 └── src/
     ├── app/                   Expo Router screens (file = route)
     │   ├── _layout.tsx        Root stack, auth guard via Stack.Protected

@@ -109,7 +109,7 @@
 			<div class="w-10 h-10 rounded-2xl bg-white/10 backdrop-blur-xl border border-white/20 text-white flex items-center justify-center font-extrabold text-lg shadow-xl">
 				K
 			</div>
-			<span class="text-white font-extrabold text-xl tracking-tight">KozhiCare<span class="text-amber-500">.</span></span>
+			<span class="text-white font-extrabold text-xl tracking-tight">Need<span class="text-amber-500">.</span></span>
 		</div>
 
 		<div class="hidden sm:flex items-center gap-2 px-4 py-1.5 rounded-full backdrop-blur-xl bg-white/5 border border-white/15 text-neutral-300 text-xs font-semibold">
@@ -394,7 +394,7 @@
 
 	<!-- Footer Info -->
 	<footer in:fade={{ duration: 1000, delay: 400 }} class="relative z-10 w-full text-center text-neutral-400 text-xs font-medium pt-4 border-t border-white/10">
-		<p>© 2026 KozhiCare Platform. Built for Kozhikode, Kerala.</p>
+		<p>© 2026 Need Platform. Built for Kozhikode, Kerala.</p>
 	</footer>
 
 </div>

@@ -36,7 +36,7 @@ export default function Earnings() {
 	return (
 		<Screen>
 			<Title>Earnings</Title>
-			<Subtitle>Amounts shown after the {Math.round(COMMISSION_RATE * 100)}% KozhiCare commission.</Subtitle>
+			<Subtitle>Amounts shown after the {Math.round(COMMISSION_RATE * 100)}% Need commission.</Subtitle>
 
 			<Card style={{ backgroundColor: c.inverseBg, borderColor: 'transparent', gap: space.sm }}>
 				<Text style={{ color: c.inverseText, opacity: 0.7, fontWeight: '700', fontSize: 12, textTransform: 'uppercase' }}>Available to withdraw</Text>

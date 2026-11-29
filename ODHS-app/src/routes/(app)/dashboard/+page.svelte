@@ -81,7 +81,7 @@
 				</h1>
 
 				<p class="text-neutral-600 dark:text-neutral-300 text-base sm:text-lg leading-relaxed font-medium max-w-3xl">
-					<strong class="text-black dark:text-white">What We Are:</strong> KozhiCare is Kozhikode’s unified home services portal connecting households and offices directly with verified independent electricians, plumbers, AC technicians, and premier local cleaning agencies. Pick a service, choose a time slot, and book instantly with upfront pricing.
+					<strong class="text-black dark:text-white">What We Are:</strong> Need is Kozhikode’s unified home services portal connecting households and offices directly with verified independent electricians, plumbers, AC technicians, and premier local cleaning agencies. Pick a service, choose a time slot, and book instantly with upfront pricing.
 				</p>
 
 				<div class="pt-2 flex flex-wrap gap-4">

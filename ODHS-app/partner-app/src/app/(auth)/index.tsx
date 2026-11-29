@@ -27,7 +27,7 @@ export default function Welcome() {
 						<Text style={{ color: '#fff', fontWeight: '900', fontSize: 18 }}>K</Text>
 					</View>
 					<Text style={{ color: '#fff', fontWeight: '800', fontSize: 20 }}>
-						KozhiCare<Text style={{ color: '#F59E0B' }}>.</Text> <Text style={{ color: '#d4d4d4', fontWeight: '600' }}>Partner</Text>
+						Need<Text style={{ color: '#F59E0B' }}>.</Text> <Text style={{ color: '#d4d4d4', fontWeight: '600' }}>Partner</Text>
 					</Text>
 				</Row>
 
@@ -37,7 +37,7 @@ export default function Welcome() {
 						<Text style={{ color: '#e5e5e5', fontSize: 12, fontWeight: '700' }}>For agencies & pros in Kozhikode</Text>
 					</View>
 					<Text style={styles.hero}>
-						Grow your service business with <Text style={{ color: '#F59E0B' }}>KozhiCare.</Text>
+						Grow your service business with <Text style={{ color: '#F59E0B' }}>Need.</Text>
 					</Text>
 					<Text style={{ color: '#d4d4d4', fontSize: 15, lineHeight: 22 }}>
 						Cleaning agencies, electricians, plumbers and AC technicians: register once, get verified, and start receiving bookings.
@@ -57,7 +57,7 @@ export default function Welcome() {
 
 				<View style={{ gap: space.sm }}>
 					<Button title="Register or sign in" variant="accent" icon="arrow-forward" onPress={() => router.push('/login')} />
-					<Text style={{ color: '#a3a3a3', fontSize: 11, textAlign: 'center' }}>© 2026 KozhiCare Platform · Built for Kozhikode, Kerala</Text>
+					<Text style={{ color: '#a3a3a3', fontSize: 11, textAlign: 'center' }}>© 2026 Need Platform · Built for Kozhikode, Kerala</Text>
 				</View>
 			</SafeAreaView>
 		</ImageBackground>

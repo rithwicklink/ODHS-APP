@@ -10,7 +10,7 @@ import type {
 	TeamMember
 } from '@/types/domain';
 
-/** Localities used across the KozhiCare web app. */
+/** Localities used across the Need web app. */
 export const KOZHIKODE_AREAS = [
 	'Mavoor Road',
 	'Nadakkavu',

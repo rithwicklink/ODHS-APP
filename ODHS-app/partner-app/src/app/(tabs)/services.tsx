@@ -18,7 +18,7 @@ export default function Services() {
 				<Title>My services</Title>
 				<Button title="Add" icon="add" variant="accent" onPress={() => router.push('/service/edit')} style={{ minHeight: 40, paddingHorizontal: 16 }} />
 			</Row>
-			<Subtitle>Active services are listed in the KozhiCare customer app under your business name.</Subtitle>
+			<Subtitle>Active services are listed in the Need customer app under your business name.</Subtitle>
 
 			{services.length === 0 ? (
 				<EmptyState icon="construct-outline" title="No services yet" message="Add the services you offer with your price, duration and what's included." action="Add a service" onAction={() => router.push('/service/edit')} />

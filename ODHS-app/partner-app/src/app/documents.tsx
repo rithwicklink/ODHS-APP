@@ -29,7 +29,7 @@ export default function Documents() {
 
 	return (
 		<Screen edges={['bottom']}>
-			<Subtitle>KozhiCare verifies every partner before they can receive bookings. This keeps customers safe and builds trust in your business.</Subtitle>
+			<Subtitle>Need verifies every partner before they can receive bookings. This keeps customers safe and builds trust in your business.</Subtitle>
 			<Card style={{ paddingVertical: space.sm }}>
 				{profile.documents.map((d, i) => (
 					<Row key={d.kind} style={{ paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: c.border }} gap={12}>

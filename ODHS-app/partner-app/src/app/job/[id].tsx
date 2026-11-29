@@ -128,7 +128,7 @@ export default function JobDetail() {
 				<Card style={{ gap: space.md }}>
 					<Body bold size={16}>Start the visit</Body>
 					<Body muted size={13}>
-						Ask the customer for the 4-digit Service Start OTP shown in their KozhiCare booking.
+						Ask the customer for the 4-digit Service Start OTP shown in their Need booking.
 					</Body>
 					<OtpInput value={otp} onChange={(v) => { setOtp(v); setOtpError(null); }} autoFocus={false} />
 					{otpError ? <Text style={{ color: c.danger, fontSize: 12, fontWeight: '600' }}>{otpError}</Text> : null}
@@ -166,7 +166,7 @@ export default function JobDetail() {
 						<Body bold>{formatINR(job.amount)}</Body>
 					</Row>
 					<Row style={{ justifyContent: 'space-between' }}>
-						<Body muted>KozhiCare commission ({Math.round(COMMISSION_RATE * 100)}%)</Body>
+						<Body muted>Need commission ({Math.round(COMMISSION_RATE * 100)}%)</Body>
 						<Body bold>−{formatINR(job.amount - netAmount(job))}</Body>
 					</Row>
 					<Row style={{ justifyContent: 'space-between' }}>
