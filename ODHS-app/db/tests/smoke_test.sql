@@ -16,9 +16,21 @@ INSERT INTO users (id, phone, full_name) VALUES
     ('00000000-0000-0000-0000-00000000000c', '9123456780', 'Customer'),
     ('00000000-0000-0000-0000-0000000000ad', '9000000001', 'Ops');
 
-INSERT INTO partners (id, owner_user_id, provider_type, business_name, owner_name, phone, base_locality_id, staff_count)
+-- a second, not-yet-live city
+INSERT INTO cities (slug, name, state) VALUES ('kochi', 'Kochi', 'Kerala');
+INSERT INTO localities (city_id, name) SELECT id, 'Edappally' FROM cities WHERE slug = 'kochi';
+
+-- a partner's base locality must be inside the partner's city
+SELECT pg_temp.expect_fail($$INSERT INTO partners (owner_user_id, provider_type, business_name, owner_name, phone, city_id, base_locality_id)
+    VALUES ('00000000-0000-0000-0000-00000000000a', 'individual', 'X', 'X', '9876543210',
+            (SELECT id FROM cities WHERE slug = 'kozhikode'), (SELECT id FROM localities WHERE name = 'Edappally'))$$, '23503');
+-- a city cannot be live without a launch date
+SELECT pg_temp.expect_fail($$UPDATE cities SET is_live = true WHERE slug = 'kochi'$$, '23514');
+
+INSERT INTO partners (id, owner_user_id, provider_type, business_name, owner_name, phone, city_id, base_locality_id, staff_count)
 VALUES ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000000a', 'agency',
-        'Malabar Deep Cleaners', 'Owner', '9876543210', (SELECT id FROM localities WHERE name = 'Mavoor Road'), 12);
+        'Malabar Deep Cleaners', 'Owner', '9876543210', (SELECT id FROM cities WHERE slug = 'kozhikode'),
+        (SELECT id FROM localities WHERE name = 'Mavoor Road'), 12);
 
 -- an individual-only field on an agency is rejected
 SELECT pg_temp.expect_fail($$UPDATE partners SET experience_years = 5$$, '23514');
@@ -43,16 +55,24 @@ VALUES ('00000000-0000-0000-0000-0000000005e1', '00000000-0000-0000-0000-0000000
 -- catalogue view returns the ServiceItem shape
 DO $$ DECLARE r record; BEGIN
     SELECT * INTO STRICT r FROM catalogue_services WHERE id = 'full-home-deep-clean';
-    ASSERT r.provider_type = 'Agency' AND r.duration = '4 hrs' AND r.location = 'Mavoor Road', 'catalogue view shape';
+    ASSERT r.provider_type = 'Agency' AND r.duration = '4 hrs' AND r.location = 'Mavoor Road'
+       AND r.city_slug = 'kozhikode', 'catalogue view shape';
+END $$;
+
+-- services in a city that is not live yet are hidden from the catalogue
+DO $$ BEGIN
+    UPDATE cities SET is_live = false WHERE slug = 'kozhikode';
+    ASSERT NOT EXISTS (SELECT 1 FROM catalogue_services), 'non-live city hidden';
+    UPDATE cities SET is_live = true WHERE slug = 'kozhikode';
 END $$;
 
 -- customer books (pay after service)
 SET LOCAL app.actor_type = 'customer';
 INSERT INTO bookings (id, code, customer_id, service_id, service_name, category_id, amount, scheduled_date,
-                      time_slot_id, address_text, payment_method, payment_status, start_otp)
+                      time_slot_id, address_text, city_id, payment_method, payment_status, start_otp)
 SELECT '00000000-0000-0000-0000-0000000000b1', 'KC-8492', '00000000-0000-0000-0000-00000000000c', s.id, s.name,
        s.category_id, s.price, current_date, (SELECT id FROM time_slots WHERE sort_order = 1),
-       'Nadakkavu, Kozhikode', 'pay_after', 'pay_after_service', '4821'
+       'Nadakkavu, Kozhikode', (SELECT id FROM cities WHERE slug = 'kozhikode'), 'pay_after', 'pay_after_service', '4821'
   FROM services s WHERE s.slug = 'full-home-deep-clean';
 
 -- pay_after booking cannot be marked 'pending'
@@ -114,16 +134,18 @@ DO $$ BEGIN
 END $$;
 
 -- supplies: cart -> order -> payment
-INSERT INTO sellers (id, name, locality_id) VALUES
-    ('00000000-0000-0000-0000-0000000005e0', 'Malabar Cleaning Supplies', (SELECT id FROM localities WHERE name = 'Mavoor Road'));
+INSERT INTO sellers (id, name, city_id, locality_id) VALUES
+    ('00000000-0000-0000-0000-0000000005e0', 'Malabar Cleaning Supplies', (SELECT id FROM cities WHERE slug = 'kozhikode'),
+     (SELECT id FROM localities WHERE name = 'Mavoor Road'));
 INSERT INTO products (id, seller_id, category_id, slug, name, unit, price, original_price, stock_quantity)
 VALUES ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000005e0',
         (SELECT id FROM product_categories WHERE code = 'cleaning'), 'spin-mop-set', 'Spin Mop Set', '1 Set + 2 Refills', 799, 1099, 5);
 SELECT pg_temp.expect_fail($$UPDATE products SET original_price = 500$$, '23514');   -- MRP below price
 INSERT INTO cart_items (user_id, product_id, quantity) VALUES ('00000000-0000-0000-0000-00000000000c', '00000000-0000-0000-0000-0000000000d1', 2);
 
-INSERT INTO product_orders (id, code, customer_id, delivery_address, payment_method, item_total, delivery_fee)
-VALUES ('00000000-0000-0000-0000-0000000000c1', 'ORD-1001', '00000000-0000-0000-0000-00000000000c', 'Nadakkavu', 'cod', 1598, 40);
+INSERT INTO product_orders (id, code, customer_id, delivery_address, city_id, payment_method, item_total, delivery_fee)
+VALUES ('00000000-0000-0000-0000-0000000000c1', 'ORD-1001', '00000000-0000-0000-0000-00000000000c', 'Nadakkavu',
+        (SELECT id FROM cities WHERE slug = 'kozhikode'), 'cod', 1598, 40);
 SELECT pg_temp.expect_fail($$UPDATE product_orders SET payment_method = 'pay_after'$$, '23514');
 INSERT INTO product_order_items (order_id, product_id, seller_id, product_name, unit, unit_price, quantity)
 VALUES ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000005e0',

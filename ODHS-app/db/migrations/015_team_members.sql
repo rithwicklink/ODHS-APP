@@ -1,4 +1,4 @@
--- 014: team_members. An agency's field staff, who can be assigned to jobs.
+-- 015: team_members. An agency's field staff, who can be assigned to jobs.
 
 CREATE TABLE team_members (
     id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),

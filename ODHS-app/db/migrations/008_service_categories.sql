@@ -1,4 +1,4 @@
--- 007: service_categories. Cleaning, Plumbing, Electrical, AC Repair.
+-- 008: service_categories. Cleaning, Plumbing, Electrical, AC Repair.
 -- A table, not an enum, so new categories need no migration.
 -- requires_license drives the KSEB licence KYC rule for Electrical.
 

@@ -1,4 +1,4 @@
--- 023: products. Supplies catalogue (ProductItem). in_stock is derived from
+-- 024: products. Supplies catalogue (ProductItem). in_stock is derived from
 -- stock_quantity. original_price is the struck-through MRP.
 
 CREATE TABLE products (

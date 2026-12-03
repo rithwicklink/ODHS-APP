@@ -1,4 +1,4 @@
--- 006: addresses. A customer's saved addresses (Home / Office / Other).
+-- 007: addresses. A customer's saved addresses (Home / Office / Other).
 -- Bookings and orders copy the address text, so later edits here never
 -- change past orders.
 
@@ -10,13 +10,15 @@ CREATE TABLE addresses (
     line1         text          NOT NULL,                 -- house / building
     line2         text,                                   -- street
     landmark      text,
-    locality_id   smallint      REFERENCES localities(id),
+    city_id       smallint      NOT NULL REFERENCES cities(id),
+    locality_id   smallint,                               -- optional: address may be outside known localities
     pincode       char(6)       CHECK (pincode ~ '^[1-9][0-9]{5}$'),
     latitude      numeric(9,6)  CHECK (latitude  BETWEEN -90  AND 90),
     longitude     numeric(9,6)  CHECK (longitude BETWEEN -180 AND 180),
     is_default    boolean       NOT NULL DEFAULT false,
     created_at    timestamptz   NOT NULL DEFAULT now(),
-    updated_at    timestamptz   NOT NULL DEFAULT now()
+    updated_at    timestamptz   NOT NULL DEFAULT now(),
+    FOREIGN KEY (locality_id, city_id) REFERENCES localities (id, city_id)
 );
 
 CREATE INDEX addresses_user_idx ON addresses (user_id);

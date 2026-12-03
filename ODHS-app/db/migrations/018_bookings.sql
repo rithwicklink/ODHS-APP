@@ -1,4 +1,4 @@
--- 017: bookings. A service booking: the customer app's BookedOrder and the
+-- 018: bookings. A service booking: the customer app's BookedOrder and the
 -- partner app's Job. `code` is the KC-xxxx id both apps show.
 --
 -- Lifecycle: searching -> accepted -> in_progress -> completed
@@ -30,7 +30,8 @@ CREATE TABLE bookings (
     location_type      location_type  NOT NULL DEFAULT 'home',
     address_id         uuid           REFERENCES addresses(id) ON DELETE SET NULL,
     address_text       text           NOT NULL,
-    locality_id        smallint       REFERENCES localities(id),
+    city_id            smallint       NOT NULL REFERENCES cities(id),
+    locality_id        smallint,
     latitude           numeric(9,6)   CHECK (latitude  BETWEEN -90  AND 90),
     longitude          numeric(9,6)   CHECK (longitude BETWEEN -180 AND 180),
     notes              text           NOT NULL DEFAULT '',
@@ -60,6 +61,9 @@ CREATE TABLE bookings (
         FOREIGN KEY (assigned_member_id, partner_id)
         REFERENCES team_members (id, partner_id) ON DELETE SET NULL (assigned_member_id),
 
+    CONSTRAINT bookings_locality_in_city
+        FOREIGN KEY (locality_id, city_id) REFERENCES localities (id, city_id),
+
     CONSTRAINT bookings_service_payment_method CHECK (payment_method IN ('pay_now', 'pay_after')),
     CONSTRAINT bookings_payment_status_matches_method CHECK (
         (payment_method = 'pay_now'   AND payment_status IN ('pending', 'paid', 'refunded', 'failed'))
@@ -77,8 +81,10 @@ CREATE TABLE bookings (
 CREATE INDEX bookings_customer_idx ON bookings (customer_id, created_at DESC);
 -- Partner Jobs tab (upcoming / completed / cancelled)
 CREATE INDEX bookings_partner_idx  ON bookings (partner_id, status, scheduled_date);
--- Dispatcher: bookings still waiting for a partner
-CREATE INDEX bookings_searching_idx ON bookings (created_at) WHERE status = 'searching';
+-- Dispatcher: bookings still waiting for a partner, per city
+CREATE INDEX bookings_searching_idx ON bookings (city_id, created_at) WHERE status = 'searching';
+-- City operations dashboards
+CREATE INDEX bookings_city_idx ON bookings (city_id, scheduled_date);
 CREATE INDEX bookings_service_idx  ON bookings (service_id);
 
 CREATE TRIGGER bookings_set_updated_at
