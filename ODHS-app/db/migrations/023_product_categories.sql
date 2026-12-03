@@ -1,4 +1,4 @@
--- 022: product_categories. Cleaning, Electrical, Repair & Tools.
+-- 023: product_categories. Cleaning, Electrical, Repair & Tools.
 
 CREATE TABLE product_categories (
     id         smallint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

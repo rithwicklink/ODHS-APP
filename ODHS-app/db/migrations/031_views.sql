@@ -1,6 +1,8 @@
--- 030: Read views for the apps.
+-- 031: Read views for the apps.
 
--- Customer catalogue in the exact ServiceItem shape (src/lib/data/services.ts).
+-- Customer catalogue in the ServiceItem shape (src/lib/data/services.ts), plus
+-- city columns so the app can filter: WHERE city_slug = 'kozhikode'.
+-- Only services in live cities appear.
 CREATE VIEW catalogue_services AS
 SELECT s.slug                                     AS id,
        s.id                                       AS service_uuid,
@@ -18,14 +20,19 @@ SELECT s.slug                                     AS id,
        s.available_today,
        s.tag,
        s.description,
-       s.inclusions
+       s.inclusions,
+       ci.id                                      AS city_id,
+       ci.slug                                    AS city_slug,
+       ci.name                                    AS city
   FROM services s
   JOIN partners p           ON p.id = s.partner_id
   JOIN service_categories c ON c.id = s.category_id
   JOIN localities l         ON l.id = p.base_locality_id
+  JOIN cities ci            ON ci.id = p.city_id
  WHERE s.is_active
    AND s.deleted_at IS NULL
-   AND p.verification_status = 'verified';
+   AND p.verification_status = 'verified'
+   AND ci.is_live;
 
 -- Partner earnings summary for the Earnings tab.
 CREATE VIEW partner_balances AS

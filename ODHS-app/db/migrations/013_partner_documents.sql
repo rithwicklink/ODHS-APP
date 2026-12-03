@@ -1,4 +1,4 @@
--- 012: partner_documents. KYC documents (Aadhaar, PAN, KSEB licence, GST,
+-- 013: partner_documents. KYC documents (Aadhaar, PAN, KSEB licence, GST,
 -- bank proof). The required set depends on provider type and categories
 -- (see documentsFor() in partner-app/src/data/seed.ts).
 

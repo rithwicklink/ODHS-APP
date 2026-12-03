@@ -1,4 +1,4 @@
--- 019: booking_events. Audit trail of booking status changes, written by a
+-- 020: booking_events. Audit trail of booking status changes, written by a
 -- trigger. To record who made a change, the API sets these per transaction:
 --   SET LOCAL app.actor_type    = 'partner';
 --   SET LOCAL app.actor_user_id = '<uuid>';

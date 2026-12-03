@@ -11,10 +11,18 @@ INSERT INTO product_categories (code, name, sort_order) VALUES
     ('electrical',     'Electrical',     2),
     ('repair_tools',   'Repair & Tools', 3);
 
-INSERT INTO localities (name) VALUES
-    ('Mavoor Road'), ('Nadakkavu'), ('Thondayad Bypass'), ('Eranhipaalam'),
-    ('Kallai Road'), ('Meenchanda'), ('West Hill'), ('Kovoor'),
-    ('Palayam'), ('SM Street');
+-- Launch city. To add a city later: insert it with is_live = false, add its
+-- localities, onboard partners, then set is_live = true and launched_at = now().
+INSERT INTO cities (slug, name, state, latitude, longitude, is_live, launched_at) VALUES
+    ('kozhikode', 'Kozhikode', 'Kerala', 11.258753, 75.780411, true, now());
+
+INSERT INTO localities (city_id, name)
+SELECT c.id, l.name
+  FROM cities c,
+       unnest(ARRAY['Mavoor Road', 'Nadakkavu', 'Thondayad Bypass', 'Eranhipaalam',
+                    'Kallai Road', 'Meenchanda', 'West Hill', 'Kovoor',
+                    'Palayam', 'SM Street']) AS l(name)
+ WHERE c.slug = 'kozhikode';
 
 INSERT INTO time_slots (label, is_express, starts_at, ends_at, sort_order) VALUES
     ('Express (Within 60 mins)', true,  NULL,    NULL,    0),
