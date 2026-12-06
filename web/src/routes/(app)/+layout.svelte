@@ -1,6 +1,8 @@
 <!-- src/routes/(app)/+layout.svelte -->
 <script lang="ts">
 	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
+	import { session } from '#lib/state/session.svelte.ts';
 	import { fade, fly } from 'svelte/transition';
 	import { quintOut } from 'svelte/easing';
 	import { Sun, Moon, History, LogOut } from 'lucide-svelte';
@@ -19,8 +21,9 @@
 		document.documentElement.classList.toggle('dark', isDark);
 	}
 
-	function handleLogout() {
-		window.location.href = '/';
+	async function handleLogout() {
+		await session.logout();
+		await goto('/', { replaceState: true });
 	}
 
 	const navItems = [

@@ -2,11 +2,16 @@
 <script lang="ts">
 	import { fade, fly } from 'svelte/transition';
 	import { quintOut } from 'svelte/easing';
-	import { 
-		ArrowRight, Download, Sparkles, ShieldCheck, Users, 
-		Smartphone, Mail, User, MapPin, Navigation, Check, Home, Briefcase, Building 
+	import {
+		ArrowRight, Download, Sparkles, ShieldCheck, Users,
+		Smartphone, User, MapPin, Navigation, Check, Home, Briefcase, Building
 	} from 'lucide-svelte';
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { googleSignInUrl, sendOtp, verifyOtp } from '#lib/api/auth.ts';
+	import { ApiError, errorMessage } from '#lib/api/client.ts';
+	import { session } from '#lib/state/session.svelte.ts';
 
 	// Background Slideshow Images
 	const images = [
@@ -21,18 +26,38 @@
 		const timer = setInterval(() => {
 			currentImageIndex = (currentImageIndex + 1) % images.length;
 		}, 5000);
-		return () => clearInterval(timer);
+
+		// Already signed in? New Google users come back here (?onboarding=1) to
+		// finish their profile; everyone else goes straight to the dashboard.
+		const onboarding = page.url.searchParams.has('onboarding');
+		session.restore().then((signedIn) => {
+			if (!signedIn) return;
+			if (onboarding) {
+				name = session.user?.fullName ?? '';
+				step = 'profile';
+			} else {
+				goto('/dashboard', { replaceState: true });
+			}
+		});
+
+		return () => {
+			clearInterval(timer);
+			clearInterval(resendTimer);
+		};
 	});
 
 	// Inline Auth & Onboarding State Machine
-	let authMethod = $state<'phone' | 'email'>('phone');
 	let step = $state<'auth' | 'otp' | 'profile' | 'location'>('auth');
 
 	// Form Fields
 	let phoneNumber = $state('');
-	let email = $state('');
-	let password = $state('');
 	let otp = $state(['', '', '', '']);
+	let errorText = $state('');
+	let googleLoading = $state(false);
+	let resendIn = $state(0);
+	let resendTimer: ReturnType<typeof setInterval> | undefined;
+
+	const phoneValid = $derived(/^[6-9]\d{9}$/.test(phoneNumber));
 	let name = $state('');
 	let gender = $state('');
 	let locationType = $state<'Home' | 'Office' | 'Other'>('Home');
@@ -47,41 +72,114 @@
 		step === 'profile' ? 2 : 3
 	);
 
-	function handleAuthSubmit() {
-		isLoading = true;
-		setTimeout(() => {
-			isLoading = false;
-			if (authMethod === 'phone') {
-				step = 'otp';
-			} else {
-				step = 'profile';
-			}
-		}, 600);
+	function handleGoogleSignIn() {
+		googleLoading = true;
+		// The API redirects to Google, then back to /auth/callback with a one-time code.
+		window.location.href = googleSignInUrl(`${window.location.origin}/auth/callback`);
 	}
 
-	function handleVerifyOTP() {
+	function startResendCountdown(seconds: number) {
+		clearInterval(resendTimer);
+		resendIn = seconds;
+		resendTimer = setInterval(() => {
+			resendIn -= 1;
+			if (resendIn <= 0) clearInterval(resendTimer);
+		}, 1000);
+	}
+
+	async function handleAuthSubmit() {
+		errorText = '';
 		isLoading = true;
-		setTimeout(() => {
+		try {
+			const sent = await sendOtp(phoneNumber);
+			otp = ['', '', '', ''];
+			step = 'otp';
+			startResendCountdown(sent.resendAfter);
+			setTimeout(() => document.getElementById('otp-0')?.focus(), 50);
+		} catch (e) {
+			errorText = errorMessage(e);
+		} finally {
 			isLoading = false;
-			step = 'profile';
-		}, 600);
+		}
+	}
+
+	async function handleResend() {
+		errorText = '';
+		try {
+			const sent = await sendOtp(phoneNumber);
+			otp = ['', '', '', ''];
+			startResendCountdown(sent.resendAfter);
+			document.getElementById('otp-0')?.focus();
+		} catch (e) {
+			errorText = errorMessage(e);
+		}
+	}
+
+	async function handleVerifyOTP() {
+		errorText = '';
+		isLoading = true;
+		try {
+			const result = await verifyOtp(phoneNumber, otp.join(''));
+			session.signIn(result);
+			if (result.isNewUser) {
+				name = result.user.fullName ?? '';
+				step = 'profile';
+			} else {
+				await goto('/dashboard');
+			}
+		} catch (e) {
+			const left = e instanceof ApiError ? e.details.attemptsLeft : undefined;
+			errorText =
+				typeof left === 'number'
+					? `${errorMessage(e)}. ${left} ${left === 1 ? 'attempt' : 'attempts'} left.`
+					: errorMessage(e);
+			otp = ['', '', '', ''];
+			document.getElementById('otp-0')?.focus();
+		} finally {
+			isLoading = false;
+		}
+	}
+
+	function changePhoneNumber() {
+		errorText = '';
+		step = 'auth';
 	}
 
 	function handleProfileSubmit() {
 		step = 'location';
 	}
 
-	function handleFinishOnboarding() {
+	// Name, gender and location are not saved to the API yet (no endpoint for
+	// them so far); the user is already signed in at this point.
+	async function handleFinishOnboarding() {
 		isLoading = true;
-		setTimeout(() => {
-			window.location.href = '/dashboard';
-		}, 700);
+		await goto('/dashboard');
+	}
+
+	function handlePhoneInput(e: Event) {
+		const target = e.target as HTMLInputElement;
+		phoneNumber = target.value.replace(/\D/g, '').slice(0, 10);
+		target.value = phoneNumber;
 	}
 
 	function handleOtpInput(e: Event, index: number) {
 		const target = e.target as HTMLInputElement;
-		if (target.value && index < 3) {
-			document.getElementById(`otp-${index + 1}`)?.focus();
+		const digits = target.value.replace(/\D/g, '');
+		if (digits.length > 1) {
+			// pasted or autofilled the whole code
+			otp = digits.slice(0, 4).padEnd(4, ' ').split('').map((d) => d.trim());
+			document.getElementById(`otp-${Math.min(digits.length, 4) - 1}`)?.focus();
+		} else {
+			otp[index] = digits;
+			target.value = digits;
+			if (digits && index < 3) document.getElementById(`otp-${index + 1}`)?.focus();
+		}
+		if (otp.join('').length === 4 && !isLoading) handleVerifyOTP();
+	}
+
+	function handleOtpKeydown(e: KeyboardEvent, index: number) {
+		if (e.key === 'Backspace' && !otp[index] && index > 0) {
+			document.getElementById(`otp-${index - 1}`)?.focus();
 		}
 	}
 </script>
@@ -137,66 +235,65 @@
 						</div>
 					</div>
 
-					<!-- STEP 1: PHONE OR EMAIL -->
+					<!-- STEP 1: GOOGLE OR MOBILE NUMBER -->
 					{#if step === 'auth'}
 						<div in:fade={{ duration: 250 }} class="space-y-5">
 							<div>
 								<h2 class="text-2xl font-extrabold tracking-tight">Book a Service</h2>
-								<p class="text-neutral-300 text-xs mt-1">Sign in with your mobile number or email to continue</p>
+								<p class="text-neutral-300 text-xs mt-1">Sign in with Google or your mobile number to continue</p>
 							</div>
 
-							<!-- Phone / Email Pill Switcher -->
-							<div class="flex p-1 bg-black/30 border border-white/10 rounded-2xl">
-								<button onclick={() => authMethod = 'phone'} class="flex-1 py-2 text-xs font-bold rounded-xl transition-all {authMethod === 'phone' ? 'bg-white text-black shadow-sm' : 'text-neutral-300 hover:text-white'}">
-									Mobile OTP
-								</button>
-								<button onclick={() => authMethod = 'email'} class="flex-1 py-2 text-xs font-bold rounded-xl transition-all {authMethod === 'email' ? 'bg-white text-black shadow-sm' : 'text-neutral-300 hover:text-white'}">
-									Email
-								</button>
+							<!-- Primary: Google -->
+							<button
+								onclick={handleGoogleSignIn}
+								disabled={googleLoading}
+								class="w-full py-3.5 bg-white text-neutral-900 font-bold text-sm rounded-2xl flex items-center justify-center gap-3 hover:scale-[1.02] active:scale-95 disabled:opacity-60 transition-all shadow-lg"
+							>
+								<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+									<path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/>
+									<path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/>
+									<path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2A11.9 11.9 0 0 1 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/>
+									<path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3a12 12 0 0 1-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/>
+								</svg>
+								{googleLoading ? 'Opening Google…' : 'Continue with Google'}
+							</button>
+
+							<div class="flex items-center gap-3 text-[11px] font-bold uppercase tracking-wider text-neutral-400">
+								<div class="h-px flex-1 bg-white/15"></div>
+								or use your mobile number
+								<div class="h-px flex-1 bg-white/15"></div>
 							</div>
 
-							{#if authMethod === 'phone'}
-								<div in:fade={{ duration: 150 }} class="relative">
-									<div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-neutral-300">
-										<Smartphone size={17} />
-										<span class="ml-2 text-sm font-bold border-r border-white/20 pr-2.5">+91</span>
-									</div>
-									<input 
-										type="tel" 
-										bind:value={phoneNumber} 
-										placeholder="98765 43210" 
-										maxlength="10"
-										class="w-full pl-24 pr-4 py-3.5 bg-black/30 border border-white/15 focus:border-amber-400 rounded-2xl text-white placeholder:text-neutral-400 text-base font-semibold focus:outline-none transition-all" 
-									/>
+							<!-- Secondary: mobile number + OTP -->
+							<div class="relative">
+								<div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-neutral-300">
+									<Smartphone size={17} />
+									<span class="ml-2 text-sm font-bold border-r border-white/20 pr-2.5">+91</span>
 								</div>
-							{:else}
-								<div in:fade={{ duration: 150 }} class="space-y-3">
-									<div class="relative">
-										<div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-neutral-300">
-											<Mail size={17} />
-										</div>
-										<input 
-											type="email" 
-											bind:value={email} 
-											placeholder="you@example.com" 
-											class="w-full pl-11 pr-4 py-3.5 bg-black/30 border border-white/15 focus:border-amber-400 rounded-2xl text-white placeholder:text-neutral-400 text-sm font-semibold focus:outline-none transition-all" 
-										/>
-									</div>
-									<input 
-										type="password" 
-										bind:value={password} 
-										placeholder="Password" 
-										class="w-full px-4 py-3.5 bg-black/30 border border-white/15 focus:border-amber-400 rounded-2xl text-white placeholder:text-neutral-400 text-sm font-semibold focus:outline-none transition-all" 
-									/>
-								</div>
+								<input
+									type="tel"
+									inputmode="numeric"
+									autocomplete="tel-national"
+									aria-label="Mobile number"
+									value={phoneNumber}
+									oninput={handlePhoneInput}
+									onkeydown={(e) => e.key === 'Enter' && phoneValid && !isLoading && handleAuthSubmit()}
+									placeholder="98765 43210"
+									maxlength="10"
+									class="w-full pl-24 pr-4 py-3.5 bg-black/30 border border-white/15 focus:border-amber-400 rounded-2xl text-white placeholder:text-neutral-400 text-base font-semibold focus:outline-none transition-all"
+								/>
+							</div>
+
+							{#if errorText}
+								<p role="alert" class="text-xs font-semibold text-red-300 bg-red-500/10 border border-red-400/20 rounded-xl px-3 py-2">{errorText}</p>
 							{/if}
 
-							<button 
+							<button
 								onclick={handleAuthSubmit}
-								disabled={(authMethod === 'phone' && phoneNumber.length < 10) || (authMethod === 'email' && (!email || !password)) || isLoading}
+								disabled={!phoneValid || isLoading}
 								class="w-full py-3.5 bg-gradient-to-r from-amber-400 to-orange-500 text-black font-extrabold text-sm rounded-2xl flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-95 disabled:opacity-40 transition-all shadow-lg"
 							>
-								{isLoading ? 'Sending OTP...' : 'Continue'} <ArrowRight size={17} strokeWidth={2.5} />
+								{isLoading ? 'Sending OTP...' : 'Send OTP'} <ArrowRight size={17} strokeWidth={2.5} />
 							</button>
 						</div>
 
@@ -209,29 +306,42 @@
 							</div>
 
 							<div class="flex justify-between gap-2.5">
-								{#each otp as _, i}
-									<input 
-										id={`otp-${i}`} 
-										type="text" 
-										maxlength="1" 
-										bind:value={otp[i]} 
+								{#each otp as digit, i}
+									<input
+										id={`otp-${i}`}
+										type="text"
+										inputmode="numeric"
+										autocomplete={i === 0 ? 'one-time-code' : 'off'}
+										aria-label={`Digit ${i + 1}`}
+										maxlength={i === 0 ? 4 : 1}
+										value={digit}
 										oninput={(e) => handleOtpInput(e, i)}
-										class="w-14 h-14 text-center text-xl font-black bg-black/30 border border-white/20 focus:border-amber-400 rounded-2xl text-white outline-none transition-all" 
+										onkeydown={(e) => handleOtpKeydown(e, i)}
+										class="w-14 h-14 text-center text-xl font-black bg-black/30 border border-white/20 focus:border-amber-400 rounded-2xl text-white outline-none transition-all"
 									/>
 								{/each}
 							</div>
 
-							<button 
-								onclick={handleVerifyOTP} 
+							{#if errorText}
+								<p role="alert" class="text-xs font-semibold text-red-300 bg-red-500/10 border border-red-400/20 rounded-xl px-3 py-2">{errorText}</p>
+							{/if}
+
+							<button
+								onclick={handleVerifyOTP}
 								disabled={otp.join('').length !== 4 || isLoading}
 								class="w-full py-3.5 bg-white text-black font-extrabold text-sm rounded-2xl flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-95 disabled:opacity-40 transition-all"
 							>
 								{isLoading ? 'Verifying...' : 'Verify OTP'} <ArrowRight size={17} />
 							</button>
 
-							<button onclick={() => step = 'auth'} class="w-full text-center text-xs text-neutral-300 hover:text-white">
-								← Change phone number
-							</button>
+							<div class="flex items-center justify-between text-xs">
+								<button onclick={changePhoneNumber} class="text-neutral-300 hover:text-white">
+									← Change phone number
+								</button>
+								<button onclick={handleResend} disabled={resendIn > 0} class="font-bold text-amber-400 hover:text-amber-300 disabled:text-neutral-500 disabled:font-semibold">
+									{resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend code'}
+								</button>
+							</div>
 						</div>
 
 					<!-- STEP 3: NAME & GENDER -->
