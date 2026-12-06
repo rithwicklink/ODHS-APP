@@ -1,0 +1,85 @@
+# Need API (FastAPI)
+
+Backend for the Need customer web app and partner app. It uses the PostgreSQL
+schema in [`../db`](../db/README.md).
+
+So far only **authentication** is implemented.
+
+## Run locally
+
+```bash
+cd api
+python -m venv .venv
+source .venv/bin/activate              # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+cp .env.example .env                   # then fill in the values
+python ../db/migrate.py --seed         # create the tables (uses DATABASE_URL)
+uvicorn app.main:create_app --factory --reload
+```
+
+Interactive docs: http://localhost:8000/v1/docs
+
+In development, OTP codes are printed in the server log instead of being sent by SMS.
+
+## Tests
+
+The tests create a temporary database, so they need a Postgres user that is
+allowed to create databases:
+
+```bash
+export TEST_DATABASE_URL=postgresql://postgres:password@localhost:5432/postgres
+pytest
+```
+
+Google and SMS are faked, so the tests make no network calls.
+
+## Auth endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/v1/auth/google/login?app=&redirect=` | Start Google sign-in; redirects to Google |
+| GET | `/v1/auth/google/callback` | Google returns here; redirects to the app with `?code=` or `?error=` |
+| POST | `/v1/auth/exchange` | Swap the one-time code for tokens |
+| POST | `/v1/auth/otp/send` | Send an SMS sign-in code |
+| POST | `/v1/auth/otp/verify` | Sign in with the code |
+| POST | `/v1/auth/refresh` | New access token (rotates the refresh token) |
+| POST | `/v1/auth/logout` | Sign out this device |
+
+### Google sign-in from the apps
+
+1. Open `GET /v1/auth/google/login?app=partner_app&redirect=need-partner://auth`
+   in a browser tab (web) or an in-app browser (mobile, e.g. `expo-web-browser`).
+2. After Google, the browser lands on `redirect` with `?code=...`, or `?error=...`
+   if sign-in failed. Possible errors: `access_denied`, `login_expired`,
+   `state_mismatch`, `account_blocked`, `account_conflict`, `email_not_verified`,
+   `google_exchange_failed`, `google_unavailable`, `google_error`.
+3. `POST /v1/auth/exchange {"code": "..."}` within 60 seconds. The code works once.
+
+`redirect` must be listed for that app in `ALLOWED_REDIRECTS`.
+
+### Tokens
+
+- **Access token:** a JWT valid for 15 minutes. Send it as `Authorization: Bearer <token>`.
+- **Refresh token:** lasts 30 days, renewed on each use, and replaced on every
+  `/auth/refresh`, so always keep the newest one.
+  - Mobile apps get it in the response body and send it back as `{"refreshToken": "..."}`.
+  - Web apps (`customer_web`, `admin_web`) get it as an httpOnly cookie, and the
+    body has `refreshToken: null`. Call the API with `credentials: "include"`.
+
+Sign-in responses include `isNewUser`, `needsPhone` (no verified phone yet,
+which is required before booking) and `hasPartner` (has registered a business).
+
+### Errors
+
+Every error has the same shape:
+
+```json
+{"error": {"code": "otp_invalid", "message": "Incorrect code", "attemptsLeft": 4}}
+```
+
+## Not done yet
+
+- **Real SMS sending.** Only the development console sender exists. Production
+  won't start with it; add a provider (e.g. MSG91 after DLT registration) in
+  `app/auth/sms.py`.
+- **The other endpoint groups** from the API plan.
