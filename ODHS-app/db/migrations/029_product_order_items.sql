@@ -1,4 +1,4 @@
--- 027: product_order_items. Lines of a supplies order. Name, unit and price
+-- 029: product_order_items. Lines of a supplies order. Name, unit and price
 -- are copied at order time.
 
 CREATE TABLE product_order_items (

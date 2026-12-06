@@ -1,4 +1,4 @@
--- 021: reviews. A customer's rating of a completed booking (one per booking).
+-- 023: reviews. A customer's rating of a completed booking (one per booking).
 -- customer_id, partner_id and service_id are copied from the booking by a
 -- trigger, so they always match it. Another trigger keeps rating_avg and
 -- the review count current on services and partners.

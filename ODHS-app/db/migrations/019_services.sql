@@ -1,4 +1,4 @@
--- 017: services. A partner's service listing (PartnerService). The customer
+-- 019: services. A partner's service listing (PartnerService). The customer
 -- catalogue (ServiceItem) is this table joined to partners (provider name,
 -- type, base locality). slug is the customer URL id: /services/ac-foam-wash.
 

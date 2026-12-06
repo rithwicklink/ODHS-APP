@@ -11,10 +11,36 @@ EXCEPTION WHEN OTHERS THEN
     IF SQLSTATE <> state THEN RAISE EXCEPTION 'expected % got % (%): %', state, SQLSTATE, SQLERRM, sql; END IF;
 END $$;
 
-INSERT INTO users (id, phone, full_name) VALUES
-    ('00000000-0000-0000-0000-00000000000a', '9876543210', 'Owner'),
-    ('00000000-0000-0000-0000-00000000000c', '9123456780', 'Customer'),
-    ('00000000-0000-0000-0000-0000000000ad', '9000000001', 'Ops');
+-- phone-OTP user, Google user who later verified a phone, Google-only admin
+INSERT INTO users (id, phone, phone_verified_at, email, email_verified_at, full_name) VALUES
+    ('00000000-0000-0000-0000-00000000000a', '9876543210', now(), NULL,               NULL,  'Owner'),
+    ('00000000-0000-0000-0000-00000000000c', '9123456780', now(), 'cust@gmail.com',   now(), 'Customer'),
+    ('00000000-0000-0000-0000-0000000000ad', NULL,         NULL,  'OPS@need.example', now(), 'Ops');
+-- every user needs a phone or an email; emails are unique regardless of case
+SELECT pg_temp.expect_fail($$INSERT INTO users (full_name) VALUES ('Nobody')$$, '23514');
+SELECT pg_temp.expect_fail($$INSERT INTO users (email) VALUES ('ops@need.example')$$, '23505');
+
+-- Google account linking: one Google `sub` per user, one user per `sub`
+INSERT INTO oauth_accounts (user_id, provider, provider_user_id, email, email_verified)
+VALUES ('00000000-0000-0000-0000-00000000000c', 'google', '108234567890123456789', 'cust@gmail.com', true);
+SELECT pg_temp.expect_fail($$INSERT INTO oauth_accounts (user_id, provider, provider_user_id)
+    VALUES ('00000000-0000-0000-0000-0000000000ad', 'google', '108234567890123456789')$$, '23505');
+SELECT pg_temp.expect_fail($$INSERT INTO oauth_accounts (user_id, provider, provider_user_id)
+    VALUES ('00000000-0000-0000-0000-00000000000c', 'google', '999')$$, '23505');
+
+-- sign-in attempt: redirect -> callback -> exchange
+INSERT INTO oauth_logins (id, state_hash, code_verifier, nonce, client_app, redirect_after, expires_at)
+VALUES ('00000000-0000-0000-0000-00000000001a', 'h-state', 'v', 'n', 'partner_app', 'needpartner://auth', now() + interval '10 minutes');
+-- a callback must end with either a user or an error
+SELECT pg_temp.expect_fail($$UPDATE oauth_logins SET callback_at = now()$$, '23514');
+-- an exchange code needs its expiry
+SELECT pg_temp.expect_fail($$UPDATE oauth_logins SET callback_at = now(), user_id = '00000000-0000-0000-0000-00000000000c',
+    exchange_code_hash = 'h-code'$$, '23514');
+UPDATE oauth_logins SET callback_at = now(), user_id = '00000000-0000-0000-0000-00000000000c', is_new_user = false,
+       exchange_code_hash = 'h-code', exchange_expires_at = now() + interval '60 seconds';
+UPDATE oauth_logins SET exchanged_at = now();
+INSERT INTO auth_sessions (user_id, login_method, client_app, refresh_token_hash, expires_at)
+VALUES ('00000000-0000-0000-0000-00000000000c', 'google', 'partner_app', 'h-refresh', now() + interval '30 days');
 
 -- a second, not-yet-live city
 INSERT INTO cities (slug, name, state) VALUES ('kochi', 'Kochi', 'Kerala');
@@ -69,10 +95,10 @@ END $$;
 -- customer books (pay after service)
 SET LOCAL app.actor_type = 'customer';
 INSERT INTO bookings (id, code, customer_id, service_id, service_name, category_id, amount, scheduled_date,
-                      time_slot_id, address_text, city_id, payment_method, payment_status, start_otp)
+                      time_slot_id, address_text, contact_phone, city_id, payment_method, payment_status, start_otp)
 SELECT '00000000-0000-0000-0000-0000000000b1', 'KC-8492', '00000000-0000-0000-0000-00000000000c', s.id, s.name,
        s.category_id, s.price, current_date, (SELECT id FROM time_slots WHERE sort_order = 1),
-       'Nadakkavu, Kozhikode', (SELECT id FROM cities WHERE slug = 'kozhikode'), 'pay_after', 'pay_after_service', '4821'
+       'Nadakkavu, Kozhikode', '9123456780', (SELECT id FROM cities WHERE slug = 'kozhikode'), 'pay_after', 'pay_after_service', '4821'
   FROM services s WHERE s.slug = 'full-home-deep-clean';
 
 -- pay_after booking cannot be marked 'pending'
