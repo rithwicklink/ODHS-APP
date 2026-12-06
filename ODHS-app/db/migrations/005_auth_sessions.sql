@@ -1,8 +1,13 @@
--- 003: auth_sessions. Refresh-token sessions, one per signed-in device.
+-- 005: auth_sessions. The API's own sessions, one per signed-in device,
+-- created after a successful Google sign-in or phone OTP. The API issues a
+-- short-lived access token plus a refresh token; only the refresh token's
+-- hash is stored.
 
 CREATE TABLE auth_sessions (
     id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id            uuid        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    login_method       login_method NOT NULL,
+    client_app         text        NOT NULL CHECK (client_app IN ('customer_web', 'customer_app', 'partner_app', 'admin_web')),
     refresh_token_hash text        NOT NULL UNIQUE,
     user_agent         text,
     ip_address         inet,

@@ -1,4 +1,4 @@
--- 004: device_tokens. Push tokens (FCM/APNs via expo-notifications).
+-- 006: device_tokens. Push tokens (FCM/APNs via expo-notifications).
 -- Live job pings reach partners through these.
 
 CREATE TABLE device_tokens (

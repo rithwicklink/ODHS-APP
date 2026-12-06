@@ -1,4 +1,4 @@
--- 006: localities. Neighbourhoods inside a city (Kozhikode: Mavoor Road,
+-- 008: localities. Neighbourhoods inside a city (Kozhikode: Mavoor Road,
 -- Nadakkavu, ...). Used for partner base locations, service areas, addresses
 -- and sellers.
 --

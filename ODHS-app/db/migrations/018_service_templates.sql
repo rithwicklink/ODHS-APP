@@ -1,4 +1,4 @@
--- 016: service_templates. Starter services offered during partner
+-- 018: service_templates. Starter services offered during partner
 -- registration and when adding a service (SERVICE_TEMPLATES in seed.ts).
 
 CREATE TABLE service_templates (

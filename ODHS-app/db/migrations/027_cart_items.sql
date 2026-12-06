@@ -1,4 +1,4 @@
--- 025: cart_items. The customer's shopping bag, stored on the server so it
+-- 027: cart_items. The customer's shopping bag, stored on the server so it
 -- follows them across devices.
 
 CREATE TABLE cart_items (

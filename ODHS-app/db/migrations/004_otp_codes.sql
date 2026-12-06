@@ -1,4 +1,7 @@
--- 002: otp_codes. One row per OTP sent (partnerApi.sendOtp / verifyOtp).
+-- 004: otp_codes. One row per OTP sent by SMS.
+--   purpose 'login'        - phone OTP sign-in (the secondary method)
+--   purpose 'verify_phone' - a Google user confirming their phone number
+--                            before their first booking
 -- Only a hash of the code is stored. Not tied to users, because the phone may
 -- not have an account yet (new partner / new customer).
 

@@ -1,4 +1,4 @@
--- 031: Read views for the apps.
+-- 033: Read views for the apps.
 
 -- Customer catalogue in the ServiceItem shape (src/lib/data/services.ts), plus
 -- city columns so the app can filter: WHERE city_slug = 'kozhikode'.
