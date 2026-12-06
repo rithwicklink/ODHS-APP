@@ -1,1 +1,0 @@
-export { default as component } from "../../../../../src/routes/(app)/services/[id]/+page.svelte";
