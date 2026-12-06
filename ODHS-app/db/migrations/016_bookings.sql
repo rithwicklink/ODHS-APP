@@ -1,4 +1,4 @@
--- 018: bookings. A service booking: the customer app's BookedOrder and the
+-- 016: bookings. A service booking: the customer app's BookedOrder and the
 -- partner app's Job. `code` is the KC-xxxx id both apps show.
 --
 -- Lifecycle: searching -> accepted -> in_progress -> completed
@@ -35,6 +35,7 @@ CREATE TABLE bookings (
     latitude           numeric(9,6)   CHECK (latitude  BETWEEN -90  AND 90),
     longitude          numeric(9,6)   CHECK (longitude BETWEEN -180 AND 180),
     notes              text           NOT NULL DEFAULT '',
+    contact_phone      phone_in       NOT NULL,     -- number the partner calls; defaults to the customer's verified phone
 
     -- payment
     payment_method     payment_method NOT NULL,

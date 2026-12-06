@@ -1,4 +1,4 @@
--- 019: booking_offers. Live job pings: one row per partner offered a booking.
+-- 017: booking_offers. Live job pings: one row per partner offered a booking.
 -- The partner has ~30 s (expires_at) to accept or decline. A booking can go to
 -- several partners in turn, but only one offer can be accepted.
 

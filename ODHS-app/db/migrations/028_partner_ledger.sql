@@ -1,4 +1,4 @@
--- 030: partner_ledger. Append-only record of every change to a partner's
+-- 028: partner_ledger. Append-only record of every change to a partner's
 -- balance. Withdrawable balance = SUM(amount).
 --
 --   job_earning      +partner_earning  booking completed and paid online (pay_now)

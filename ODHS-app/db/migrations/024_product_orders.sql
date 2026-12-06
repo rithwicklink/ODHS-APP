@@ -1,4 +1,4 @@
--- 026: product_orders. A supplies order (ProductOrder, ORD-xxxx).
+-- 024: product_orders. A supplies order (ProductOrder, ORD-xxxx).
 -- Paid online (pay_now) or cash on delivery (cod).
 
 CREATE TABLE product_orders (

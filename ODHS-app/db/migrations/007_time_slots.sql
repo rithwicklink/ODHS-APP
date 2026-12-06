@@ -1,4 +1,4 @@
--- 009: time_slots. Bookable visit windows, e.g. '09:00 AM - 11:00 AM' and
+-- 007: time_slots. Bookable visit windows, e.g. '09:00 AM - 11:00 AM' and
 -- the 'Express (Within 60 mins)' slot, which has no fixed times.
 
 CREATE TABLE time_slots (

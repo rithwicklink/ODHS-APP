@@ -1,4 +1,4 @@
--- 011: partner_categories. The categories a partner works in (many-to-many).
+-- 009: partner_categories. The categories a partner works in (many-to-many).
 
 CREATE TABLE partner_categories (
     partner_id  uuid     NOT NULL REFERENCES partners(id) ON DELETE CASCADE,

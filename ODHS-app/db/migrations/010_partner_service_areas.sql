@@ -1,4 +1,4 @@
--- 012: partner_service_areas. Localities a partner accepts jobs in.
+-- 010: partner_service_areas. Localities a partner accepts jobs in.
 
 CREATE TABLE partner_service_areas (
     partner_id  uuid     NOT NULL REFERENCES partners(id) ON DELETE CASCADE,

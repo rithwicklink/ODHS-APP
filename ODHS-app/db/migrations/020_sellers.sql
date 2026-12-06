@@ -1,4 +1,4 @@
--- 022: sellers. Shops selling supplies in the Sales tab
+-- 020: sellers. Shops selling supplies in the Sales tab
 -- (e.g. Malabar Cleaning Supplies, Kallai Electrical Hub).
 
 CREATE TABLE sellers (
