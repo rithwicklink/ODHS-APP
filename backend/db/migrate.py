@@ -6,8 +6,8 @@ order, and records each applied file in a `schema_migrations` table so it is
 never run twice. Each file runs in its own transaction: if a file fails,
 nothing from that file is kept and the run stops.
 
-Usage
------
+Usage (from the backend/ folder)
+--------------------------------
     pip install -r db/requirements.txt
     export DATABASE_URL=postgresql://postgres:password@localhost:5432/need
 

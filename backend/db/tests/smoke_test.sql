@@ -1,5 +1,5 @@
 -- End-to-end check of the schema. Runs inside a transaction and rolls back.
--- psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/smoke_test.sql
+-- From backend/:  python db/migrate.py test   (or psql -f db/tests/smoke_test.sql)
 BEGIN;
 
 -- Expect a statement to fail with a given SQLSTATE.

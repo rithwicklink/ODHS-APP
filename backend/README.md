@@ -1,19 +1,19 @@
 # Need API (FastAPI)
 
 Backend for the Need customer web app and partner app. It uses the PostgreSQL
-schema in [`../db`](../db/README.md).
+schema in [`db/`](db/README.md).
 
 So far only **authentication** is implemented.
 
 ## Run locally
 
 ```bash
-cd api
+cd backend
 python -m venv .venv
 source .venv/bin/activate              # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
 cp .env.example .env                   # then fill in the values
-python ../db/migrate.py --seed         # create the tables (uses DATABASE_URL)
+python db/migrate.py --seed           # create the tables (uses DATABASE_URL)
 uvicorn app.main:create_app --factory --reload
 ```
 

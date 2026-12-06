@@ -2,7 +2,7 @@
 
 How the engineering skills should consume this repo's domain documentation when exploring the codebase.
 
-This app uses a **single-context** layout. Paths below are relative to `odhs-app/partner-app/`.
+This app uses a **single-context** layout. Paths below are relative to `partner-app/`.
 
 ## Before exploring, read these
 

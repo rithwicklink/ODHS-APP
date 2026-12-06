@@ -1,6 +1,6 @@
 # Need Partner (React Native)
 
-The mobile twin of the Need customer web app in the repository root. This app
+The mobile twin of the Need customer web app in [`../web`](../web/README.md). This app
 is for **service agencies and individual professionals** (cleaners, plumbers,
 electricians, AC technicians) in Kozhikode. They register their business, list services,
 receive live job requests from customers, and track earnings. The customer
@@ -55,13 +55,14 @@ Light and dark mode follow the system setting. The palette matches the web app's
 
 ## How it connects to the customer web app
 
-The customer app (`../src`, SvelteKit) has no backend yet; all of its data is in-memory mocks.
-This app mirrors its domain model so a shared backend can serve both:
+The customer app (`../web/src`, SvelteKit) still uses in-memory mocks, and so does this app. The shared
+FastAPI backend in [`../backend`](../backend/README.md) is being built (sign-in is done). This app mirrors
+the web app's domain model so the backend can serve both:
 
 | Customer web app | Partner app |
 | --- | --- |
-| `ServiceItem` (`src/lib/data/services.ts`) | `ServiceItem` + `PartnerService` in `src/types/domain.ts`; `toCustomerListing()` projects one to the other |
-| `BookedOrder` with `KC-xxxx` id and 4-digit `otp` (`src/lib/state/booking.svelte.ts`) | `Job`: the same id, and the partner enters the customer's OTP to start the visit |
+| `ServiceItem` (`web/src/lib/data/services.ts`) | `ServiceItem` + `PartnerService` in `src/types/domain.ts`; `toCustomerListing()` projects one to the other |
+| `BookedOrder` with `KC-xxxx` id and 4-digit `otp` (`web/src/lib/state/booking.svelte.ts`) | `Job`: the same id, and the partner enters the customer's OTP to start the visit |
 | `providerType: 'Agency' \| 'Individual'` | Chosen during registration |
 | Kozhikode localities, time slots, categories | Reused in `src/data/seed.ts` |
 

@@ -29,13 +29,13 @@ from app.config import Settings
 from app.errors import LoginFailed
 from app.main import create_app
 
-REPO_DB_DIR = Path(__file__).resolve().parents[2] / "db"
+DB_DIR = Path(__file__).resolve().parents[1] / "db"  # backend/db
 WEB_REDIRECT = "https://need.test/auth/callback"
 APP_REDIRECT = "need-partner://auth"
 
 
 def _load_migrate():
-    spec = importlib.util.spec_from_file_location("need_migrate", REPO_DB_DIR / "migrate.py")
+    spec = importlib.util.spec_from_file_location("need_migrate", DB_DIR / "migrate.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module  # needed by dataclasses inside migrate.py
     spec.loader.exec_module(module)

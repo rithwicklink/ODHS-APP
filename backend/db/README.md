@@ -6,6 +6,8 @@ partner app (`partner-app/src/types/domain.ts`).
 
 ## Running migrations
 
+Run these from the `backend/` folder.
+
 `migrate.py` applies pending files in order and records each one in a
 `schema_migrations` table, so re-running only applies new files. Each file
 runs in its own transaction.
