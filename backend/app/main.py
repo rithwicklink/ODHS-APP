@@ -1,4 +1,4 @@
-"""FastAPI application. Run locally (from the api/ folder) with:
+"""FastAPI application. Run locally (from the backend/ folder) with:
 
     uvicorn app.main:create_app --factory --reload
 """

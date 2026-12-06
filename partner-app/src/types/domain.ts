@@ -1,7 +1,7 @@
 /**
  * Domain model for the Need Partner app.
  *
- * These types deliberately mirror the customer web app (SvelteKit, `../src/lib`)
+ * These types deliberately mirror the customer web app (SvelteKit, `../web/src/lib`)
  * so both sides speak the same language:
  *   - `ServiceItem`   ⇄ web `src/lib/data/services.ts`
  *   - `Job`           ⇄ web `BookedOrder` in `src/lib/state/booking.svelte.ts`

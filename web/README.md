@@ -1,11 +1,16 @@
-# Need
+# Need customer web app (SvelteKit)
 
-On-demand home services for Kozhikode, Kerala.
+The web app customers use to book home services and buy supplies.
+Built with **SvelteKit · Svelte 5 · Tailwind**. See the [repository README](../README.md)
+for the other parts of Need.
 
-| App | Path | Stack | Audience |
-| --- | --- | --- | --- |
-| Customer web app | `/` (this folder) | SvelteKit · Svelte 5 · Tailwind | Customers booking services and buying supplies |
-| **Partner mobile app** | [`partner-app/`](partner-app/README.md) | React Native · Expo · TypeScript | Agencies and individual pros registering their services |
+```sh
+cd web
+npm install
+npm run dev
+```
+
+All data is still in-memory mocks; the shared backend is in [`../backend`](../backend/README.md).
 
 ---
 
