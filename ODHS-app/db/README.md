@@ -4,10 +4,24 @@ One file per table in `migrations/`, applied in numeric order. The schema
 mirrors the domain model shared by the customer web app (`src/lib`) and the
 partner app (`partner-app/src/types/domain.ts`).
 
+## Running migrations
+
+`migrate.py` applies pending files in order and records each one in a
+`schema_migrations` table, so re-running only applies new files. Each file
+runs in its own transaction.
+
 ```bash
-DATABASE_URL=postgres://user:pass@localhost:5432/need ./db/migrate.sh --seed
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/tests/smoke_test.sql   # rolls back
+pip install -r db/requirements.txt
+export DATABASE_URL=postgresql://postgres:password@localhost:5432/need
+
+python db/migrate.py --seed      # apply migrations + reference data
+python db/migrate.py status      # applied / pending / changed files
+python db/migrate.py --dry-run   # show what would run
+python db/migrate.py test        # run db/tests/*.sql (rolls back)
 ```
+
+Once a file has been applied to a shared database, don't edit it; add a new
+numbered file. The runner stores a checksum and stops if an applied file changes.
 
 | # | Table | Purpose |
 |---|---|---|

@@ -1,0 +1,2 @@
+# Migration runner (db/migrate.py)
+psycopg[binary]>=3.2,<4
