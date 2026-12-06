@@ -10,7 +10,29 @@ npm install
 npm run dev
 ```
 
-All data is still in-memory mocks; the shared backend is in [`../backend`](../backend/README.md).
+Sign-in talks to the real API in [`../backend`](../backend/README.md); everything else
+(services, bookings, sales) is still in-memory mocks.
+
+## Sign-in and the API
+
+1. Start the backend (see its README) on `http://localhost:8000`.
+2. Optional: `cp .env.example .env` if the API runs on another URL (`PUBLIC_API_BASE_URL`).
+3. `npm run dev` and open `http://localhost:5173` (this exact origin is the one the
+   backend allows for CORS and the Google redirect).
+
+How it works:
+
+- **Continue with Google** sends the browser to `GET /v1/auth/google/login?app=customer_web`.
+  The backend talks to Google and comes back to `/auth/callback?code=…`, which swaps the
+  one-time code for a session (`POST /v1/auth/exchange`).
+- **Mobile number** sends an OTP (`POST /v1/auth/otp/send`) and verifies it
+  (`POST /v1/auth/otp/verify`). In development the backend prints the code in its log.
+- The access token is kept in memory only. The refresh token is an httpOnly cookie set by
+  the API, so a page reload calls `POST /v1/auth/refresh` to sign back in.
+- Pages under `src/routes/(app)` need a signed-in user; others are sent to `/`.
+
+Code: `src/lib/api/` (HTTP client and auth calls), `src/lib/state/session.svelte.ts`
+(who is signed in), `src/routes/auth/callback/` (Google return page).
 
 ---
 
