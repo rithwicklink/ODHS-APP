@@ -1,4 +1,4 @@
--- 005: addresses. A customer's saved addresses (Home / Office / Other).
+-- 007: addresses. A customer's saved addresses (Home / Office / Other).
 -- Bookings and orders copy the address text, so later edits here never
 -- change past orders.
 

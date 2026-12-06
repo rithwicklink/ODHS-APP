@@ -11,16 +11,10 @@ EXCEPTION WHEN OTHERS THEN
     IF SQLSTATE <> state THEN RAISE EXCEPTION 'expected % got % (%): %', state, SQLSTATE, SQLERRM, sql; END IF;
 END $$;
 
--- phone-OTP user, Google user who later verified a phone, Google-only admin
-INSERT INTO users (id, firebase_uid, phone, email, full_name) VALUES
-    ('00000000-0000-0000-0000-00000000000a', 'fb-owner',    '9876543210', NULL,                'Owner'),
-    ('00000000-0000-0000-0000-00000000000c', 'fb-customer', '9123456780', 'cust@gmail.com',    'Customer'),
-    ('00000000-0000-0000-0000-0000000000ad', 'fb-ops',      NULL,         'OPS@need.example', 'Ops');
--- every user needs a verified phone or email
-SELECT pg_temp.expect_fail($$INSERT INTO users (firebase_uid) VALUES ('fb-empty')$$, '23514');
--- one account per Firebase uid, and emails are unique regardless of case
-SELECT pg_temp.expect_fail($$INSERT INTO users (firebase_uid, email) VALUES ('fb-owner', 'x@y.z')$$, '23505');
-SELECT pg_temp.expect_fail($$INSERT INTO users (firebase_uid, email) VALUES ('fb-dup', 'ops@need.example')$$, '23505');
+INSERT INTO users (id, phone, full_name) VALUES
+    ('00000000-0000-0000-0000-00000000000a', '9876543210', 'Owner'),
+    ('00000000-0000-0000-0000-00000000000c', '9123456780', 'Customer'),
+    ('00000000-0000-0000-0000-0000000000ad', '9000000001', 'Ops');
 
 -- a second, not-yet-live city
 INSERT INTO cities (slug, name, state) VALUES ('kochi', 'Kochi', 'Kerala');
@@ -75,10 +69,10 @@ END $$;
 -- customer books (pay after service)
 SET LOCAL app.actor_type = 'customer';
 INSERT INTO bookings (id, code, customer_id, service_id, service_name, category_id, amount, scheduled_date,
-                      time_slot_id, address_text, contact_phone, city_id, payment_method, payment_status, start_otp)
+                      time_slot_id, address_text, city_id, payment_method, payment_status, start_otp)
 SELECT '00000000-0000-0000-0000-0000000000b1', 'KC-8492', '00000000-0000-0000-0000-00000000000c', s.id, s.name,
        s.category_id, s.price, current_date, (SELECT id FROM time_slots WHERE sort_order = 1),
-       'Nadakkavu, Kozhikode', '9123456780', (SELECT id FROM cities WHERE slug = 'kozhikode'), 'pay_after', 'pay_after_service', '4821'
+       'Nadakkavu, Kozhikode', (SELECT id FROM cities WHERE slug = 'kozhikode'), 'pay_after', 'pay_after_service', '4821'
   FROM services s WHERE s.slug = 'full-home-deep-clean';
 
 -- pay_after booking cannot be marked 'pending'

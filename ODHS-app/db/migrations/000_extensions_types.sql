@@ -22,6 +22,7 @@ CREATE TYPE location_type        AS ENUM ('home', 'office', 'other');
 CREATE TYPE verification_status  AS ENUM ('pending', 'verified', 'rejected');
 CREATE TYPE document_kind        AS ENUM ('aadhaar', 'pan', 'license', 'gst', 'bank');
 CREATE TYPE document_status      AS ENUM ('not_uploaded', 'pending_review', 'approved', 'rejected');
+CREATE TYPE otp_purpose          AS ENUM ('login');
 CREATE TYPE device_platform      AS ENUM ('android', 'ios', 'web');
 CREATE TYPE actor_type           AS ENUM ('customer', 'partner', 'admin', 'system');
 

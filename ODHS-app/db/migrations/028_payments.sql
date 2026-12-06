@@ -1,4 +1,4 @@
--- 026: payments. Payment transactions (gateway or cash) for either a service
+-- 028: payments. Payment transactions (gateway or cash) for either a service
 -- booking or a supplies order. Several attempts per order are allowed;
 -- the successful one sets the order's payment_status.
 

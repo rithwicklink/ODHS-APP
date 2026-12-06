@@ -1,4 +1,4 @@
--- 008: partners. Agencies and individual pros (PartnerProfile).
+-- 010: partners. Agencies and individual pros (PartnerProfile).
 -- owner_user_id is the login that registered the business.
 -- Agency-only fields: staff_count, gstin. Individual-only: experience_years.
 -- city_id is the partner's home city; base_locality_id must be inside it.
@@ -31,7 +31,7 @@ CREATE TABLE partners (
     -- (15% in Kozhikode) and can be negotiated per partner. Copied onto each booking.
     commission_rate      numeric(5,4)        NOT NULL DEFAULT 0.15 CHECK (commission_rate BETWEEN 0 AND 1),
 
-    -- Kept current by the review trigger (migration 019).
+    -- Kept current by the review trigger (migration 021).
     rating_avg           numeric(3,2)        NOT NULL DEFAULT 0 CHECK (rating_avg BETWEEN 0 AND 5),
     rating_count         integer             NOT NULL DEFAULT 0 CHECK (rating_count >= 0),
 

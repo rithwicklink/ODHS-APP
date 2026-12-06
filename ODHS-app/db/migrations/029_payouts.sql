@@ -1,4 +1,4 @@
--- 027: payouts. Withdrawals from a partner's balance to their bank account.
+-- 029: payouts. Withdrawals from a partner's balance to their bank account.
 -- reference is the bank UTR once paid.
 
 CREATE TABLE payouts (

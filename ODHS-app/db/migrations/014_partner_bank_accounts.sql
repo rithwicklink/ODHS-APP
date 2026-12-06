@@ -1,4 +1,4 @@
--- 012: partner_bank_accounts. Payout bank account(s).
+-- 014: partner_bank_accounts. Payout bank account(s).
 -- The account number is encrypted by the application (or pgcrypto). Only the
 -- last 4 digits are stored in clear text, for display.
 

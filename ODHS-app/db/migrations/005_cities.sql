@@ -1,4 +1,4 @@
--- 003: cities. Every city Need operates in, or plans to.
+-- 005: cities. Every city Need operates in, or plans to.
 -- Kozhikode is the launch city. Adding a city is a new row, not a migration.
 --
 -- is_live controls what customers see: the catalogue only lists services in
