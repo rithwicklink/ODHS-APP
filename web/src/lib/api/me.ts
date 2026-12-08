@@ -23,7 +23,7 @@ export const CITY_SLUG = 'kozhikode';
 
 export interface Me extends User {
 	needsPhone: boolean;
-	/** True until name, verified mobile number and at least one address are saved. */
+	/** True until name, mobile number and at least one address are saved. */
 	needsOnboarding: boolean;
 	hasPartner: boolean;
 }
@@ -62,9 +62,11 @@ export interface Locality {
 
 export const getMe = () => apiRequest<Me>('/me', { auth: true });
 
-export const updateMe = (changes: { fullName?: string; gender?: Gender | null }) =>
+/** A new `phone` is saved unverified (no SMS service yet). */
+export const updateMe = (changes: { fullName?: string; gender?: Gender | null; phone?: string }) =>
 	apiRequest<Me>('/me', { method: 'PATCH', body: changes, auth: true });
 
+// Verify the number with an SMS code. Not used by the screens until an SMS service is connected.
 export const sendPhoneCode = (phone: string) =>
 	apiRequest<OtpSent>('/me/phone/send', { body: { phone }, auth: true });
 

@@ -99,9 +99,10 @@ async def load_user(conn: AsyncConnection, user_id: uuid.UUID) -> dict[str, Any]
             """
             SELECT u.id, u.full_name, u.email::text AS email, u.phone::text AS phone, u.avatar_url,
                    u.gender::text AS gender,
+                   u.phone_verified_at IS NOT NULL AS phone_verified,
                    u.phone_verified_at IS NULL AS needs_phone,
-                   -- the customer setup screen: name, verified phone and an address
-                   (u.full_name IS NULL OR u.phone_verified_at IS NULL
+                   -- the customer setup screen: name, phone (verified or not) and an address
+                   (u.full_name IS NULL OR u.phone IS NULL
                     OR NOT EXISTS (SELECT 1 FROM addresses a WHERE a.user_id = u.id)) AS needs_onboarding,
                    u.is_blocked,
                    EXISTS (SELECT 1 FROM partners p WHERE p.owner_user_id = u.id) AS has_partner
@@ -525,6 +526,13 @@ async def consume_otp(
     return None
 
 
+async def release_unverified_phone(conn: AsyncConnection, user_id: uuid.UUID) -> None:
+    """Remove an unverified number from an account (it will be asked for again at setup)."""
+    await conn.execute(
+        "UPDATE users SET phone = NULL WHERE id = %s AND phone_verified_at IS NULL AND email IS NOT NULL", (user_id,)
+    )
+
+
 async def _sign_in_by_phone(
     conn: AsyncConnection,
     settings: Settings,
@@ -534,8 +542,17 @@ async def _sign_in_by_phone(
     ip: str | None,
 ) -> SignIn:
     existing = await (
-        await conn.execute("SELECT id, is_blocked FROM users WHERE phone = %s FOR UPDATE", (phone,))
+        await conn.execute(
+            "SELECT id, is_blocked, phone_verified_at IS NOT NULL AS verified FROM users WHERE phone = %s FOR UPDATE",
+            (phone,),
+        )
     ).fetchone()
+    if existing and not existing["verified"]:
+        # Someone typed this number into their profile without proving it. The
+        # person signing in has just proved it with the SMS code, so the number
+        # is theirs: take it off the other account and sign in as a new user.
+        await release_unverified_phone(conn, existing["id"])
+        existing = None
     if existing:
         if existing["is_blocked"]:
             raise ApiError(403, "account_blocked", "This account has been blocked. Contact support.")

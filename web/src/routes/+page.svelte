@@ -13,7 +13,7 @@
 	import { ApiError, errorMessage } from '#lib/api/client.ts';
 	import { session } from '#lib/state/session.svelte.ts';
 	import {
-		GENDERS, LOCATION_TYPES, createAddress, listLocalities, sendPhoneCode, updateMe, verifyPhone,
+		GENDERS, LOCATION_TYPES, createAddress, listLocalities, updateMe,
 		type Gender, type Locality, type LocationType
 	} from '#lib/api/me.ts';
 
@@ -68,8 +68,6 @@
 	let gender = $state<Gender | ''>('');
 
 	let mobile = $state('');
-	let mobileCode = $state('');
-	let mobileCodeSent = $state(false);
 	const mobileValid = $derived(/^[6-9]\d{9}$/.test(mobile));
 
 	let locationType = $state<LocationType>('home');
@@ -177,7 +175,7 @@
 	}
 
 	function nextAfterProfile() {
-		if (session.needsPhone) {
+		if (!session.user?.phone) {
 			step = 'phone';
 		} else if (session.needsOnboarding) {
 			openLocationStep();
@@ -211,35 +209,15 @@
 		}
 	}
 
-	async function handleSendMobileCode() {
+	// No SMS service yet: the number is saved unverified (it can be verified later).
+	async function handleSaveMobile() {
 		errorText = '';
 		isLoading = true;
 		try {
-			const sent = await sendPhoneCode(mobile);
-			mobileCode = '';
-			mobileCodeSent = true;
-			startResendCountdown(sent.resendAfter);
-			setTimeout(() => document.getElementById('mobile-code')?.focus(), 50);
-		} catch (e) {
-			errorText = errorMessage(e);
-		} finally {
-			isLoading = false;
-		}
-	}
-
-	async function handleVerifyMobile() {
-		errorText = '';
-		isLoading = true;
-		try {
-			session.update(await verifyPhone(mobile, mobileCode));
+			session.update(await updateMe({ phone: mobile }));
 			nextAfterProfile();
 		} catch (e) {
-			const left = e instanceof ApiError ? e.details.attemptsLeft : undefined;
-			errorText =
-				typeof left === 'number'
-					? `${errorMessage(e)}. ${left} ${left === 1 ? 'attempt' : 'attempts'} left.`
-					: errorMessage(e);
-			mobileCode = '';
+			errorText = errorMessage(e);
 		} finally {
 			isLoading = false;
 		}
@@ -249,14 +227,6 @@
 		const target = e.target as HTMLInputElement;
 		mobile = target.value.replace(/\D/g, '').slice(0, 10);
 		target.value = mobile;
-		mobileCodeSent = false;
-	}
-
-	function handleMobileCodeInput(e: Event) {
-		const target = e.target as HTMLInputElement;
-		mobileCode = target.value.replace(/\D/g, '').slice(0, 4);
-		target.value = mobileCode;
-		if (mobileCode.length === 4 && !isLoading) handleVerifyMobile();
 	}
 
 	function chooseLocality(locality: Locality) {
@@ -532,7 +502,7 @@
 							</button>
 						</div>
 
-					<!-- STEP 4: MOBILE NUMBER (Google users) -->
+					<!-- STEP 4: MOBILE NUMBER (Google users; saved without a code for now) -->
 					{:else if step === 'phone'}
 						<div in:fade={{ duration: 250 }} class="space-y-5">
 							<div>
@@ -552,56 +522,24 @@
 									aria-label="Your mobile number"
 									value={mobile}
 									oninput={handleMobileInput}
+									onkeydown={(e) => e.key === 'Enter' && mobileValid && !isLoading && handleSaveMobile()}
 									placeholder="98765 43210"
 									maxlength="10"
 									class="w-full pl-24 pr-4 py-3.5 bg-black/30 border border-white/15 focus:border-amber-400 rounded-2xl text-white placeholder:text-neutral-400 text-base font-semibold focus:outline-none transition-all"
 								/>
 							</div>
 
-							{#if mobileCodeSent}
-								<div in:fade={{ duration: 150 }} class="space-y-2">
-									<input
-										id="mobile-code"
-										type="text"
-										inputmode="numeric"
-										autocomplete="one-time-code"
-										aria-label="Verification code"
-										value={mobileCode}
-										oninput={handleMobileCodeInput}
-										placeholder="4-digit code"
-										maxlength="4"
-										class="w-full px-4 py-3.5 text-center tracking-[0.6em] bg-black/30 border border-white/15 focus:border-amber-400 rounded-2xl text-white placeholder:text-neutral-400 placeholder:tracking-normal text-lg font-black outline-none transition-all"
-									/>
-									<div class="flex justify-between text-xs">
-										<span class="text-neutral-400">Code sent to +91 {mobile}</span>
-										<button onclick={handleSendMobileCode} disabled={resendIn > 0 || isLoading} class="font-bold text-amber-400 hover:text-amber-300 disabled:text-neutral-500 disabled:font-semibold">
-											{resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend code'}
-										</button>
-									</div>
-								</div>
-							{/if}
-
 							{#if errorText}
 								<p role="alert" class="text-xs font-semibold text-red-300 bg-red-500/10 border border-red-400/20 rounded-xl px-3 py-2">{errorText}</p>
 							{/if}
 
-							{#if mobileCodeSent}
-								<button
-									onclick={handleVerifyMobile}
-									disabled={mobileCode.length !== 4 || isLoading}
-									class="w-full py-3.5 bg-white text-black font-extrabold text-sm rounded-2xl flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-95 disabled:opacity-40 transition-all"
-								>
-									{isLoading ? 'Verifying...' : 'Verify & Continue'} <ArrowRight size={17} />
-								</button>
-							{:else}
-								<button
-									onclick={handleSendMobileCode}
-									disabled={!mobileValid || isLoading}
-									class="w-full py-3.5 bg-white text-black font-extrabold text-sm rounded-2xl flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-95 disabled:opacity-40 transition-all"
-								>
-									{isLoading ? 'Sending...' : 'Send Code'} <ArrowRight size={17} />
-								</button>
-							{/if}
+							<button
+								onclick={handleSaveMobile}
+								disabled={!mobileValid || isLoading}
+								class="w-full py-3.5 bg-white text-black font-extrabold text-sm rounded-2xl flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-95 disabled:opacity-40 transition-all"
+							>
+								{isLoading ? 'Saving...' : 'Continue'} <ArrowRight size={17} />
+							</button>
 							<button onclick={() => (step = 'profile')} class="w-full text-center text-xs text-neutral-300 hover:text-white">
 								← Back
 							</button>

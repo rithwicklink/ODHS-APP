@@ -33,10 +33,14 @@ class MeOut(UserOut):
 
 
 class ProfileUpdate(CamelModel):
-    """Only the fields sent are changed. gender: null clears it."""
+    """Only the fields sent are changed. gender: null clears it.
+
+    phone is saved unverified (there is no SMS service yet); signing in with an
+    OTP to that number, or /me/phone/verify, verifies it later."""
 
     full_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)] | None = None
     gender: Gender | None = None
+    phone: IndianMobile | None = None
 
 
 class PhoneSendRequest(CamelModel):
