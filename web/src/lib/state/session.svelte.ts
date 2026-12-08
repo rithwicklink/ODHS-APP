@@ -3,18 +3,20 @@
  * turned off), so this module-level state is never shared between visitors.
  *
  * After a page reload the access token is gone (it lives in memory), so
- * `restore()` gets a new one using the refresh cookie. The user's basic
- * profile is cached in localStorage so the UI can show it straight away;
- * the cookie decides whether the session is still valid.
+ * `restore()` gets a new one using the refresh cookie, then reloads the
+ * profile from the API. The profile is also cached in localStorage so the UI
+ * can show it straight away; the cookie decides whether the session is valid.
  */
 import { clearAccessToken, refreshAccessToken, setAccessToken } from '#lib/api/client.ts';
 import { logout as apiLogout, type AuthResponse, type User } from '#lib/api/auth.ts';
+import { getMe, type Me } from '#lib/api/me.ts';
 
 const STORAGE_KEY = 'need.session';
 
 interface Saved {
 	user: User;
 	needsPhone: boolean;
+	needsOnboarding: boolean;
 }
 
 function readSaved(): Saved | null {
@@ -38,6 +40,8 @@ function writeSaved(saved: Saved | null): void {
 class Session {
 	user = $state<User | null>(null);
 	needsPhone = $state(false);
+	/** True until name, verified mobile number and an address are saved. */
+	needsOnboarding = $state(false);
 	status = $state<'unknown' | 'signed_in' | 'signed_out'>('unknown');
 
 	#restoring: Promise<boolean> | null = null;
@@ -45,10 +49,19 @@ class Session {
 	/** Store the result of a successful sign-in (OTP or Google). */
 	signIn(response: AuthResponse): void {
 		setAccessToken(response);
-		this.user = response.user;
-		this.needsPhone = response.needsPhone;
 		this.status = 'signed_in';
-		writeSaved({ user: response.user, needsPhone: response.needsPhone });
+		this.#set(response.user, response.needsPhone, response.needsOnboarding);
+	}
+
+	/** Update the profile after it changed (e.g. a PATCH /me response). */
+	update(me: Me): void {
+		const { needsPhone, needsOnboarding, hasPartner: _, ...user } = me;
+		this.#set(user, needsPhone, needsOnboarding);
+	}
+
+	/** Load the latest profile from the API (e.g. after adding the first address). */
+	async reload(): Promise<void> {
+		this.update(await getMe());
 	}
 
 	/** Resolve to true if the visitor has a valid session (checks the refresh cookie once). */
@@ -67,14 +80,20 @@ class Session {
 			} catch {
 				ok = false;
 			}
-			if (ok) {
-				this.user = saved.user;
-				this.needsPhone = saved.needsPhone;
-				this.status = 'signed_in';
-			} else {
+			if (!ok) {
 				this.#clear();
+				return false;
 			}
-			return ok;
+			this.user = saved.user;
+			this.needsPhone = saved.needsPhone;
+			this.needsOnboarding = saved.needsOnboarding ?? false;
+			this.status = 'signed_in';
+			try {
+				await this.reload(); // the cached copy may be out of date
+			} catch {
+				// keep the cached profile if it could not be loaded
+			}
+			return true;
 		})().finally(() => {
 			this.#restoring = null;
 		});
@@ -91,11 +110,19 @@ class Session {
 		}
 	}
 
+	#set(user: User, needsPhone: boolean, needsOnboarding: boolean): void {
+		this.user = user;
+		this.needsPhone = needsPhone;
+		this.needsOnboarding = needsOnboarding;
+		writeSaved({ user, needsPhone, needsOnboarding });
+	}
+
 	#clear(): void {
 		clearAccessToken();
 		writeSaved(null);
 		this.user = null;
 		this.needsPhone = false;
+		this.needsOnboarding = false;
 		this.status = 'signed_out';
 	}
 }

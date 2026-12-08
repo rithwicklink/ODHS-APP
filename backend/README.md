@@ -45,6 +45,25 @@ Google and SMS are faked, so the tests make no network calls.
 | POST | `/v1/auth/refresh` | New access token (rotates the refresh token) |
 | POST | `/v1/auth/logout` | Sign out this device |
 
+The sign-in responses include `needsOnboarding`: true until the user has a name,
+a verified phone and at least one saved address (the customer setup screen).
+
+## Profile and address endpoints
+
+All need `Authorization: Bearer <accessToken>`, except `/v1/cities/...`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/v1/me` | Signed-in user's profile (+ `needsPhone`, `needsOnboarding`) |
+| PATCH | `/v1/me` | Change `fullName` and/or `gender` (`male`, `female`, `other`, `prefer_not_to_say`) |
+| POST | `/v1/me/phone/send` | Send a code to add or change the mobile number |
+| POST | `/v1/me/phone/verify` | Save the number with the code (`409 phone_in_use` if another account has it) |
+| GET | `/v1/me/addresses` | Saved addresses, default first |
+| POST | `/v1/me/addresses` | Save an address (the first one becomes the default) |
+| PATCH | `/v1/me/addresses/{id}` | Edit an address; `{"isDefault": true}` makes it the default |
+| DELETE | `/v1/me/addresses/{id}` | Delete an address (the newest other one becomes the default; the last one can't be deleted) |
+| GET | `/v1/cities/{slug}/localities` | Localities served in a city, e.g. `kozhikode` |
+
 ### Google sign-in from the apps
 
 1. Open `GET /v1/auth/google/login?app=partner_app&redirect=need-partner://auth`

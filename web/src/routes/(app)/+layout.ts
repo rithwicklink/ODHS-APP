@@ -8,4 +8,8 @@ export async function load() {
 	if (!(await session.restore())) {
 		redirect(307, '/');
 	}
+	// Name, mobile number and an address are needed before booking.
+	if (session.needsOnboarding) {
+		redirect(307, '/?onboarding=1');
+	}
 }

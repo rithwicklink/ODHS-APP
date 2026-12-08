@@ -37,7 +37,7 @@
 			const result = await exchangeCode(code);
 			session.signIn(result);
 			// replaceState: the used code does not stay in the browser history
-			await goto(result.isNewUser ? '/?onboarding=1' : '/dashboard', { replaceState: true });
+			await goto(result.needsOnboarding ? '/?onboarding=1' : '/dashboard', { replaceState: true });
 		} catch (e) {
 			errorText = e instanceof ApiError ? (MESSAGES[e.code] ?? e.message) : FALLBACK;
 		}

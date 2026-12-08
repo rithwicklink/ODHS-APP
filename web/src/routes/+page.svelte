@@ -4,7 +4,7 @@
 	import { quintOut } from 'svelte/easing';
 	import {
 		ArrowRight, Download, Sparkles, ShieldCheck, Users,
-		Smartphone, User, MapPin, Navigation, Check, Home, Briefcase, Building
+		Smartphone, User, MapPin, Check, Home, Briefcase, Building
 	} from 'lucide-svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -12,6 +12,10 @@
 	import { googleSignInUrl, sendOtp, verifyOtp } from '#lib/api/auth.ts';
 	import { ApiError, errorMessage } from '#lib/api/client.ts';
 	import { session } from '#lib/state/session.svelte.ts';
+	import {
+		GENDERS, LOCATION_TYPES, createAddress, listLocalities, sendPhoneCode, updateMe, verifyPhone,
+		type Gender, type Locality, type LocationType
+	} from '#lib/api/me.ts';
 
 	// Background Slideshow Images
 	const images = [
@@ -27,14 +31,13 @@
 			currentImageIndex = (currentImageIndex + 1) % images.length;
 		}, 5000);
 
-		// Already signed in? New Google users come back here (?onboarding=1) to
-		// finish their profile; everyone else goes straight to the dashboard.
+		// Already signed in? Users who have not finished setup (name, mobile,
+		// address) continue here; everyone else goes straight to the dashboard.
 		const onboarding = page.url.searchParams.has('onboarding');
 		session.restore().then((signedIn) => {
 			if (!signedIn) return;
-			if (onboarding) {
-				name = session.user?.fullName ?? '';
-				step = 'profile';
+			if (onboarding || session.needsOnboarding) {
+				startOnboarding();
 			} else {
 				goto('/dashboard', { replaceState: true });
 			}
@@ -47,7 +50,7 @@
 	});
 
 	// Inline Auth & Onboarding State Machine
-	let step = $state<'auth' | 'otp' | 'profile' | 'location'>('auth');
+	let step = $state<'auth' | 'otp' | 'profile' | 'phone' | 'location'>('auth');
 
 	// Form Fields
 	let phoneNumber = $state('');
@@ -58,18 +61,35 @@
 	let resendTimer: ReturnType<typeof setInterval> | undefined;
 
 	const phoneValid = $derived(/^[6-9]\d{9}$/.test(phoneNumber));
-	let name = $state('');
-	let gender = $state('');
-	let locationType = $state<'Home' | 'Office' | 'Other'>('Home');
-	let locationQuery = $state('');
 	let isLoading = $state(false);
 
-	const savedLocations = ['Mavoor Road', 'Nadakkavu', 'Thondayad Bypass', 'Eranhipaalam'];
+	// Setup (after sign-in): name & gender -> mobile number -> location
+	let name = $state('');
+	let gender = $state<Gender | ''>('');
+
+	let mobile = $state('');
+	let mobileCode = $state('');
+	let mobileCodeSent = $state(false);
+	const mobileValid = $derived(/^[6-9]\d{9}$/.test(mobile));
+
+	let locationType = $state<LocationType>('home');
+	let localities = $state<Locality[]>([]);
+	let localityQuery = $state('');
+	let localityId = $state<number | null>(null);
+	let line1 = $state('');
+	let line2 = $state('');
+	let landmark = $state('');
+	let pincode = $state('');
+	const localityMatches = $derived(
+		localities.filter((l) => l.name.toLowerCase().includes(localityQuery.trim().toLowerCase())).slice(0, 8)
+	);
+	const pincodeValid = $derived(pincode === '' || /^[1-9]\d{5}$/.test(pincode));
 
 	const stepIndex = $derived(
-		step === 'auth' ? 0 : 
-		step === 'otp' ? 1 : 
-		step === 'profile' ? 2 : 3
+		step === 'auth' || step === 'otp' ? 0 : step === 'profile' ? 1 : step === 'phone' ? 2 : 3
+	);
+	const stepTitle = $derived(
+		{ auth: 'Customer Portal', otp: 'Verify OTP', profile: 'Your Profile', phone: 'Mobile Number', location: 'Service Location' }[step]
 	);
 
 	function handleGoogleSignIn() {
@@ -121,9 +141,8 @@
 		try {
 			const result = await verifyOtp(phoneNumber, otp.join(''));
 			session.signIn(result);
-			if (result.isNewUser) {
-				name = result.user.fullName ?? '';
-				step = 'profile';
+			if (result.needsOnboarding) {
+				startOnboarding();
 			} else {
 				await goto('/dashboard');
 			}
@@ -145,15 +164,132 @@
 		step = 'auth';
 	}
 
-	function handleProfileSubmit() {
-		step = 'location';
+	// --- setup after sign-in --------------------------------------------------
+
+	/** Show the first setup step that still needs doing. */
+	function startOnboarding() {
+		const user = session.user;
+		name = user?.fullName ?? '';
+		gender = user?.gender ?? '';
+		errorText = '';
+		if (!user?.fullName || !user.gender) step = 'profile';
+		else nextAfterProfile();
 	}
 
-	// Name, gender and location are not saved to the API yet (no endpoint for
-	// them so far); the user is already signed in at this point.
-	async function handleFinishOnboarding() {
+	function nextAfterProfile() {
+		if (session.needsPhone) {
+			step = 'phone';
+		} else if (session.needsOnboarding) {
+			openLocationStep();
+		} else {
+			goto('/dashboard');
+		}
+	}
+
+	async function openLocationStep() {
+		step = 'location';
+		errorText = '';
+		if (localities.length === 0) {
+			try {
+				localities = await listLocalities();
+			} catch (e) {
+				errorText = errorMessage(e);
+			}
+		}
+	}
+
+	async function handleProfileSubmit() {
+		errorText = '';
 		isLoading = true;
-		await goto('/dashboard');
+		try {
+			session.update(await updateMe({ fullName: name.trim(), gender: gender || null }));
+			nextAfterProfile();
+		} catch (e) {
+			errorText = errorMessage(e);
+		} finally {
+			isLoading = false;
+		}
+	}
+
+	async function handleSendMobileCode() {
+		errorText = '';
+		isLoading = true;
+		try {
+			const sent = await sendPhoneCode(mobile);
+			mobileCode = '';
+			mobileCodeSent = true;
+			startResendCountdown(sent.resendAfter);
+			setTimeout(() => document.getElementById('mobile-code')?.focus(), 50);
+		} catch (e) {
+			errorText = errorMessage(e);
+		} finally {
+			isLoading = false;
+		}
+	}
+
+	async function handleVerifyMobile() {
+		errorText = '';
+		isLoading = true;
+		try {
+			session.update(await verifyPhone(mobile, mobileCode));
+			nextAfterProfile();
+		} catch (e) {
+			const left = e instanceof ApiError ? e.details.attemptsLeft : undefined;
+			errorText =
+				typeof left === 'number'
+					? `${errorMessage(e)}. ${left} ${left === 1 ? 'attempt' : 'attempts'} left.`
+					: errorMessage(e);
+			mobileCode = '';
+		} finally {
+			isLoading = false;
+		}
+	}
+
+	function handleMobileInput(e: Event) {
+		const target = e.target as HTMLInputElement;
+		mobile = target.value.replace(/\D/g, '').slice(0, 10);
+		target.value = mobile;
+		mobileCodeSent = false;
+	}
+
+	function handleMobileCodeInput(e: Event) {
+		const target = e.target as HTMLInputElement;
+		mobileCode = target.value.replace(/\D/g, '').slice(0, 4);
+		target.value = mobileCode;
+		if (mobileCode.length === 4 && !isLoading) handleVerifyMobile();
+	}
+
+	function chooseLocality(locality: Locality) {
+		localityId = locality.id;
+		localityQuery = locality.name;
+		if (!pincode && locality.pincode) pincode = locality.pincode;
+	}
+
+	async function handleFinishOnboarding() {
+		if (localityId === null) return;
+		errorText = '';
+		isLoading = true;
+		try {
+			await createAddress({
+				locationType,
+				line1: line1.trim(),
+				line2: line2.trim() || null,
+				landmark: landmark.trim() || null,
+				localityId,
+				pincode: pincode || null
+			});
+			await session.reload();
+			await goto('/dashboard');
+		} catch (e) {
+			errorText = errorMessage(e);
+			isLoading = false;
+		}
+	}
+
+	async function handleSignOut() {
+		await session.logout();
+		step = 'auth';
+		errorText = '';
 	}
 
 	function handlePhoneInput(e: Event) {
@@ -226,7 +362,7 @@
 					<!-- Step Progress Pills -->
 					<div class="flex items-center justify-between mb-7">
 						<span class="text-xs font-extrabold uppercase tracking-wider text-amber-400">
-							{step === 'auth' ? 'Customer Portal' : step === 'otp' ? 'Verify OTP' : step === 'profile' ? 'Your Profile' : 'Service Location'}
+							{stepTitle}
 						</span>
 						<div class="flex gap-1.5">
 							{#each Array(4) as _, i}
@@ -366,28 +502,112 @@
 
 							<div>
 								<span class="text-[11px] font-bold text-neutral-300 uppercase tracking-wider block mb-2">Select Gender</span>
-								<div class="flex gap-2">
-									{#each ['Male', 'Female', 'Other'] as g}
-										<button 
-											onclick={() => gender = g}
-											class="flex-1 py-2.5 rounded-xl text-xs font-bold transition-all {gender === g ? 'bg-amber-400 text-black shadow-md' : 'bg-black/30 border border-white/10 text-neutral-300 hover:bg-white/10'}"
+								<div class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Gender">
+									{#each GENDERS as g}
+										<button
+											role="radio"
+											aria-checked={gender === g.value}
+											onclick={() => gender = g.value}
+											class="py-2.5 rounded-xl text-xs font-bold transition-all {gender === g.value ? 'bg-amber-400 text-black shadow-md' : 'bg-black/30 border border-white/10 text-neutral-300 hover:bg-white/10'}"
 										>
-											{g}
+											{g.label}
 										</button>
 									{/each}
 								</div>
 							</div>
 
-							<button 
-								onclick={handleProfileSubmit} 
-								disabled={name.length < 2}
+							{#if errorText}
+								<p role="alert" class="text-xs font-semibold text-red-300 bg-red-500/10 border border-red-400/20 rounded-xl px-3 py-2">{errorText}</p>
+							{/if}
+
+							<button
+								onclick={handleProfileSubmit}
+								disabled={name.trim().length < 2 || !gender || isLoading}
 								class="w-full py-3.5 bg-white text-black font-extrabold text-sm rounded-2xl flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-95 disabled:opacity-40 transition-all"
 							>
-								Next: Select Location <ArrowRight size={17} />
+								{isLoading ? 'Saving...' : 'Continue'} <ArrowRight size={17} />
+							</button>
+							<button onclick={handleSignOut} class="w-full text-center text-xs text-neutral-400 hover:text-white">
+								Not you? Sign out
 							</button>
 						</div>
 
-					<!-- STEP 4: LOCATION (HOME / OFFICE) -->
+					<!-- STEP 4: MOBILE NUMBER (Google users) -->
+					{:else if step === 'phone'}
+						<div in:fade={{ duration: 250 }} class="space-y-5">
+							<div>
+								<h2 class="text-2xl font-extrabold tracking-tight">Your Mobile Number</h2>
+								<p class="text-neutral-300 text-xs mt-1">Professionals call this number when they are on the way</p>
+							</div>
+
+							<div class="relative">
+								<div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-neutral-300">
+									<Smartphone size={17} />
+									<span class="ml-2 text-sm font-bold border-r border-white/20 pr-2.5">+91</span>
+								</div>
+								<input
+									type="tel"
+									inputmode="numeric"
+									autocomplete="tel-national"
+									aria-label="Your mobile number"
+									value={mobile}
+									oninput={handleMobileInput}
+									placeholder="98765 43210"
+									maxlength="10"
+									class="w-full pl-24 pr-4 py-3.5 bg-black/30 border border-white/15 focus:border-amber-400 rounded-2xl text-white placeholder:text-neutral-400 text-base font-semibold focus:outline-none transition-all"
+								/>
+							</div>
+
+							{#if mobileCodeSent}
+								<div in:fade={{ duration: 150 }} class="space-y-2">
+									<input
+										id="mobile-code"
+										type="text"
+										inputmode="numeric"
+										autocomplete="one-time-code"
+										aria-label="Verification code"
+										value={mobileCode}
+										oninput={handleMobileCodeInput}
+										placeholder="4-digit code"
+										maxlength="4"
+										class="w-full px-4 py-3.5 text-center tracking-[0.6em] bg-black/30 border border-white/15 focus:border-amber-400 rounded-2xl text-white placeholder:text-neutral-400 placeholder:tracking-normal text-lg font-black outline-none transition-all"
+									/>
+									<div class="flex justify-between text-xs">
+										<span class="text-neutral-400">Code sent to +91 {mobile}</span>
+										<button onclick={handleSendMobileCode} disabled={resendIn > 0 || isLoading} class="font-bold text-amber-400 hover:text-amber-300 disabled:text-neutral-500 disabled:font-semibold">
+											{resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend code'}
+										</button>
+									</div>
+								</div>
+							{/if}
+
+							{#if errorText}
+								<p role="alert" class="text-xs font-semibold text-red-300 bg-red-500/10 border border-red-400/20 rounded-xl px-3 py-2">{errorText}</p>
+							{/if}
+
+							{#if mobileCodeSent}
+								<button
+									onclick={handleVerifyMobile}
+									disabled={mobileCode.length !== 4 || isLoading}
+									class="w-full py-3.5 bg-white text-black font-extrabold text-sm rounded-2xl flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-95 disabled:opacity-40 transition-all"
+								>
+									{isLoading ? 'Verifying...' : 'Verify & Continue'} <ArrowRight size={17} />
+								</button>
+							{:else}
+								<button
+									onclick={handleSendMobileCode}
+									disabled={!mobileValid || isLoading}
+									class="w-full py-3.5 bg-white text-black font-extrabold text-sm rounded-2xl flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-95 disabled:opacity-40 transition-all"
+								>
+									{isLoading ? 'Sending...' : 'Send Code'} <ArrowRight size={17} />
+								</button>
+							{/if}
+							<button onclick={() => (step = 'profile')} class="w-full text-center text-xs text-neutral-300 hover:text-white">
+								← Back
+							</button>
+						</div>
+
+					<!-- STEP 5: LOCATION -->
 					{:else if step === 'location'}
 						<div in:fade={{ duration: 250 }} class="space-y-4">
 							<div>
@@ -395,53 +615,97 @@
 								<p class="text-neutral-300 text-xs mt-1">Where do you need services in Kozhikode?</p>
 							</div>
 
-							<!-- Home / Office Selector -->
-							<div class="flex gap-2">
-								<button onclick={() => locationType = 'Home'} class="flex-1 py-2.5 flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-all {locationType === 'Home' ? 'bg-amber-400 text-black' : 'bg-black/30 border border-white/10 text-neutral-300'}">
-									<Home size={14} /> Home
-								</button>
-								<button onclick={() => locationType = 'Office'} class="flex-1 py-2.5 flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-all {locationType === 'Office' ? 'bg-amber-400 text-black' : 'bg-black/30 border border-white/10 text-neutral-300'}">
-									<Briefcase size={14} /> Office
-								</button>
-								<button onclick={() => locationType = 'Other'} class="flex-1 py-2.5 flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-all {locationType === 'Other' ? 'bg-amber-400 text-black' : 'bg-black/30 border border-white/10 text-neutral-300'}">
-									<Building size={14} /> Other
-								</button>
-							</div>
-
-							<button 
-								onclick={() => locationQuery = 'Current GPS Location (Kozhikode)'}
-								class="w-full py-3 bg-blue-500/20 border border-blue-400/30 text-blue-300 text-xs font-bold rounded-xl flex items-center justify-center gap-2 hover:bg-blue-500/30 transition-colors"
-							>
-								<Navigation size={15} /> Detect Current GPS Location
-							</button>
-
-							<div class="relative">
-								<div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-neutral-300">
-									<MapPin size={17} />
-								</div>
-								<input 
-									type="text" 
-									bind:value={locationQuery} 
-									placeholder="Search Kozhikode locality..." 
-									class="w-full pl-11 pr-4 py-3 bg-black/30 border border-white/15 focus:border-amber-400 rounded-2xl text-white placeholder:text-neutral-400 text-sm font-semibold outline-none transition-all" 
-								/>
-							</div>
-
-							<!-- Quick Locality Pills -->
-							<div class="flex flex-wrap gap-1.5">
-								{#each savedLocations as loc}
-									<button 
-										onclick={() => locationQuery = loc}
-										class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/10 hover:bg-white/20 text-neutral-200 transition-colors"
+							<!-- Home / Office / Other -->
+							<div class="flex gap-2" role="radiogroup" aria-label="Address type">
+								{#each LOCATION_TYPES as t}
+									{@const Icon = t.value === 'home' ? Home : t.value === 'office' ? Briefcase : Building}
+									<button
+										role="radio"
+										aria-checked={locationType === t.value}
+										onclick={() => (locationType = t.value)}
+										class="flex-1 py-2.5 flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-all {locationType === t.value ? 'bg-amber-400 text-black' : 'bg-black/30 border border-white/10 text-neutral-300'}"
 									>
-										{loc}
+										<Icon size={14} /> {t.label}
 									</button>
 								{/each}
 							</div>
 
-							<button 
-								onclick={handleFinishOnboarding} 
-								disabled={locationQuery.length < 3 || isLoading}
+							<!-- Locality (from the API) -->
+							<div class="space-y-2">
+								<div class="relative">
+									<div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-neutral-300">
+										<MapPin size={17} />
+									</div>
+									<input
+										type="text"
+										aria-label="Locality"
+										value={localityQuery}
+										oninput={(e) => { localityQuery = e.currentTarget.value; localityId = null; }}
+										placeholder="Search Kozhikode locality..."
+										class="w-full pl-11 pr-4 py-3 bg-black/30 border border-white/15 focus:border-amber-400 rounded-2xl text-white placeholder:text-neutral-400 text-sm font-semibold outline-none transition-all"
+									/>
+								</div>
+								<div class="flex flex-wrap gap-1.5">
+									{#each localityMatches as loc}
+										<button
+											onclick={() => chooseLocality(loc)}
+											class="px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors {localityId === loc.id ? 'bg-amber-400 text-black' : 'bg-white/10 hover:bg-white/20 text-neutral-200'}"
+										>
+											{loc.name}
+										</button>
+									{:else}
+										{#if localities.length > 0}
+											<span class="text-[11px] text-neutral-400">We don't serve this area yet. Pick the nearest locality.</span>
+										{/if}
+									{/each}
+								</div>
+							</div>
+
+							<!-- Address details -->
+							<input
+								type="text"
+								aria-label="House / flat / building"
+								bind:value={line1}
+								placeholder="House / flat / building *"
+								maxlength="200"
+								class="w-full px-4 py-3 bg-black/30 border border-white/15 focus:border-amber-400 rounded-2xl text-white placeholder:text-neutral-400 text-sm font-semibold outline-none transition-all"
+							/>
+							<input
+								type="text"
+								aria-label="Street / area"
+								bind:value={line2}
+								placeholder="Street / area (optional)"
+								maxlength="200"
+								class="w-full px-4 py-3 bg-black/30 border border-white/15 focus:border-amber-400 rounded-2xl text-white placeholder:text-neutral-400 text-sm font-semibold outline-none transition-all"
+							/>
+							<div class="grid grid-cols-5 gap-2">
+								<input
+									type="text"
+									aria-label="Landmark"
+									bind:value={landmark}
+									placeholder="Landmark (optional)"
+									maxlength="200"
+									class="col-span-3 w-full px-4 py-3 bg-black/30 border border-white/15 focus:border-amber-400 rounded-2xl text-white placeholder:text-neutral-400 text-sm font-semibold outline-none transition-all"
+								/>
+								<input
+									type="text"
+									inputmode="numeric"
+									aria-label="Pincode"
+									value={pincode}
+									oninput={(e) => { pincode = e.currentTarget.value.replace(/\D/g, '').slice(0, 6); e.currentTarget.value = pincode; }}
+									placeholder="Pincode"
+									maxlength="6"
+									class="col-span-2 w-full px-4 py-3 bg-black/30 border focus:border-amber-400 rounded-2xl text-white placeholder:text-neutral-400 text-sm font-semibold outline-none transition-all {pincodeValid ? 'border-white/15' : 'border-red-400/60'}"
+								/>
+							</div>
+
+							{#if errorText}
+								<p role="alert" class="text-xs font-semibold text-red-300 bg-red-500/10 border border-red-400/20 rounded-xl px-3 py-2">{errorText}</p>
+							{/if}
+
+							<button
+								onclick={handleFinishOnboarding}
+								disabled={localityId === null || !line1.trim() || !pincodeValid || isLoading}
 								class="w-full py-3.5 bg-gradient-to-r from-amber-400 to-orange-500 text-black font-extrabold text-sm rounded-2xl flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-95 disabled:opacity-40 transition-all shadow-lg"
 							>
 								{isLoading ? 'Entering Homepage...' : 'Save & Enter Homepage'} <Check size={17} strokeWidth={2.5} />

@@ -10,6 +10,7 @@ export interface User {
 	email: string | null;
 	phone: string | null;
 	avatarUrl: string | null;
+	gender: 'male' | 'female' | 'other' | 'prefer_not_to_say' | null;
 }
 
 export interface AuthResponse extends TokenPair {
@@ -17,6 +18,8 @@ export interface AuthResponse extends TokenPair {
 	isNewUser: boolean;
 	/** True until the user has a verified phone number (needed before booking). */
 	needsPhone: boolean;
+	/** True until name, verified mobile number and an address are saved (setup screen). */
+	needsOnboarding: boolean;
 	hasPartner: boolean;
 }
 

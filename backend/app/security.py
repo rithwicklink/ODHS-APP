@@ -64,3 +64,14 @@ def create_access_token(
         "exp": now + timedelta(seconds=ttl_seconds),
     }
     return jwt.encode(claims, signing_key, algorithm=ACCESS_TOKEN_ALGORITHM)
+
+
+def decode_access_token(token: str, *, signing_key: str) -> dict:
+    """Return the claims of a valid access token; raises jwt.PyJWTError otherwise."""
+    return jwt.decode(
+        token,
+        signing_key,
+        algorithms=[ACCESS_TOKEN_ALGORITHM],
+        audience=ACCESS_TOKEN_AUDIENCE,
+        options={"require": ["sub", "sid", "exp"]},
+    )
