@@ -61,6 +61,7 @@ numbered file. The runner stores a checksum and stops if an applied file changes
 | 031 | `payouts` | Partner withdrawals (UTR reference) |
 | 032 | `partner_ledger` | Append-only partner balance ledger |
 | 033 | views | `catalogue_services` (ServiceItem shape), `partner_balances` |
+| 034 | `users.gender` | Optional gender (onboarding / profile) |
 
 ## Sign-in
 

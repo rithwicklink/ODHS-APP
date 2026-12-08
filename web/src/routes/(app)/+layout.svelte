@@ -5,7 +5,7 @@
 	import { session } from '#lib/state/session.svelte.ts';
 	import { fade, fly } from 'svelte/transition';
 	import { quintOut } from 'svelte/easing';
-	import { Sun, Moon, History, LogOut } from 'lucide-svelte';
+	import { Sun, Moon, History, LogOut, User } from 'lucide-svelte';
 	import { onMount } from 'svelte';
 	import { booking } from '../../lib/state/booking.svelte';
 
@@ -68,6 +68,15 @@
 
 			<!-- Right Actions: Booking History, Theme Toggle, Log Out -->
 			<div class="flex items-center gap-2.5 sm:gap-3.5">
+				<a
+					href="/profile"
+					class="p-2.5 rounded-full transition-colors {page.url.pathname.startsWith('/profile') ? 'bg-black text-white dark:bg-white dark:text-black' : 'bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10'}"
+					title="My Profile"
+					aria-label="My Profile"
+				>
+					<User size={18} />
+				</a>
+
 				<a
 					href="/history"
 					class="p-2.5 rounded-full bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 transition-colors relative"

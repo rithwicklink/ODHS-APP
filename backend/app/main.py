@@ -18,6 +18,8 @@ from app.auth.sms import SmsSender, build_sms_sender
 from app.config import API_PREFIX, Settings
 from app.db import open_pool
 from app.errors import register_error_handlers
+from app.me.router import cities_router
+from app.me.router import router as me_router
 
 
 def create_app(
@@ -63,4 +65,6 @@ def create_app(
         )
     register_error_handlers(app)
     app.include_router(auth_router, prefix=API_PREFIX)
+    app.include_router(me_router, prefix=API_PREFIX)
+    app.include_router(cities_router, prefix=API_PREFIX)
     return app

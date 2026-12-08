@@ -6,7 +6,6 @@ from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
-from psycopg import AsyncConnection
 
 from app.auth import service
 from app.auth.google import GoogleOAuthClient
@@ -22,7 +21,7 @@ from app.auth.schemas import (
 )
 from app.auth.sms import SmsSender
 from app.config import API_PREFIX, WEB_APPS, ClientApp, Settings
-from app.db import get_conn
+from app.deps import Conn, SettingsDep, get_google, get_sms
 from app.errors import ApiError
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -30,22 +29,6 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 STATE_COOKIE = "need_oauth_state"
 STATE_COOKIE_PATH = f"{API_PREFIX}/auth/google"
 REFRESH_COOKIE_PATH = f"{API_PREFIX}/auth"
-
-
-def get_settings(request: Request) -> Settings:
-    return request.app.state.settings
-
-
-def get_google(request: Request) -> GoogleOAuthClient:
-    return request.app.state.google
-
-
-def get_sms(request: Request) -> SmsSender:
-    return request.app.state.sms
-
-
-Conn = Annotated[AsyncConnection, Depends(get_conn)]
-SettingsDep = Annotated[Settings, Depends(get_settings)]
 
 
 def _client_ip(request: Request) -> str | None:
@@ -95,6 +78,7 @@ def _auth_response(response: Response, settings: Settings, sign_in: service.Sign
         user=UserOut.model_validate(user),
         is_new_user=sign_in.is_new_user,
         needs_phone=user["needs_phone"],
+        needs_onboarding=user["needs_onboarding"],
         has_partner=user["has_partner"],
     )
 

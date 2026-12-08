@@ -29,6 +29,8 @@ def normalize_indian_mobile(value: str) -> str:
 
 IndianMobile = Annotated[str, AfterValidator(normalize_indian_mobile)]
 
+Gender = Literal["male", "female", "other", "prefer_not_to_say"]
+
 
 class CamelModel(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
@@ -65,6 +67,7 @@ class UserOut(CamelModel):
     email: str | None
     phone: str | None
     avatar_url: str | None
+    gender: Gender | None = None
 
 
 class TokenPair(CamelModel):
@@ -79,6 +82,7 @@ class AuthResponse(TokenPair):
     user: UserOut
     is_new_user: bool
     needs_phone: bool       # true until the user has a verified phone (needed to book)
+    needs_onboarding: bool  # true until name, verified phone and an address are saved
     has_partner: bool       # true if the user has registered a partner business
 
 

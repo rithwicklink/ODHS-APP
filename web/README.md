@@ -30,9 +30,16 @@ How it works:
 - The access token is kept in memory only. The refresh token is an httpOnly cookie set by
   the API, so a page reload calls `POST /v1/auth/refresh` to sign back in.
 - Pages under `src/routes/(app)` need a signed-in user; others are sent to `/`.
+- **Setup after sign-in:** until the user has a name, a verified mobile number and an
+  address (`needsOnboarding` from the API), the landing page shows the setup steps:
+  name & gender → mobile number + code (skipped if already verified, e.g. OTP users) →
+  location. Signed-in pages send unfinished users back there.
+- **My Profile** (`/profile`, person icon in the top bar): edit name, gender, mobile
+  number (with a new code) and saved addresses (add, edit, set default, delete).
 
-Code: `src/lib/api/` (HTTP client and auth calls), `src/lib/state/session.svelte.ts`
-(who is signed in), `src/routes/auth/callback/` (Google return page).
+Code: `src/lib/api/` (HTTP client, auth, profile/address calls), `src/lib/state/session.svelte.ts`
+(who is signed in), `src/routes/auth/callback/` (Google return page),
+`src/routes/(app)/profile/` and `src/lib/components/AddressForm.svelte`.
 
 ---
 

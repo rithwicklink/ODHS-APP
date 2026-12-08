@@ -98,7 +98,11 @@ async def load_user(conn: AsyncConnection, user_id: uuid.UUID) -> dict[str, Any]
         await conn.execute(
             """
             SELECT u.id, u.full_name, u.email::text AS email, u.phone::text AS phone, u.avatar_url,
+                   u.gender::text AS gender,
                    u.phone_verified_at IS NULL AS needs_phone,
+                   -- the customer setup screen: name, verified phone and an address
+                   (u.full_name IS NULL OR u.phone_verified_at IS NULL
+                    OR NOT EXISTS (SELECT 1 FROM addresses a WHERE a.user_id = u.id)) AS needs_onboarding,
                    u.is_blocked,
                    EXISTS (SELECT 1 FROM partners p WHERE p.owner_user_id = u.id) AS has_partner
               FROM users u
@@ -407,6 +411,13 @@ def _otp_hash(settings: Settings, phone: str, purpose: str, code: str) -> str:
 async def send_login_otp(
     conn: AsyncConnection, settings: Settings, sms: SmsSender, *, phone: str, ip: str | None
 ) -> None:
+    await send_otp(conn, settings, sms, phone=phone, purpose="login", ip=ip)
+
+
+async def send_otp(
+    conn: AsyncConnection, settings: Settings, sms: SmsSender, *, phone: str, purpose: str, ip: str | None
+) -> None:
+    """Send a code for `purpose` ('login' or 'verify_phone'). Limits count every purpose."""
     ip_addr = parse_ip(ip)
     async with conn.transaction():
         # One send at a time per phone, so concurrent requests can't slip past the limits.
@@ -440,16 +451,16 @@ async def send_login_otp(
 
         # Only the newest code is valid
         await conn.execute(
-            "UPDATE otp_codes SET consumed_at = now() WHERE phone = %s AND purpose = 'login' AND consumed_at IS NULL",
-            (phone,),
+            "UPDATE otp_codes SET consumed_at = now() WHERE phone = %s AND purpose = %s AND consumed_at IS NULL",
+            (phone, purpose),
         )
         code = security.numeric_code(settings.otp_length)
         await conn.execute(
             """
             INSERT INTO otp_codes (phone, purpose, code_hash, expires_at, ip_address)
-            VALUES (%s, 'login', %s, now() + make_interval(secs => %s), %s)
+            VALUES (%s, %s, %s, now() + make_interval(secs => %s), %s)
             """,
-            (phone, _otp_hash(settings, phone, "login", code), settings.otp_ttl_seconds, ip_addr),
+            (phone, purpose, _otp_hash(settings, phone, purpose, code), settings.otp_ttl_seconds, ip_addr),
         )
 
     try:
@@ -468,35 +479,11 @@ async def verify_login_otp(
     user_agent: str | None,
     ip: str | None,
 ) -> SignIn:
-    failure: ApiError | None = None
     result: SignIn | None = None
 
     async with conn.transaction():
-        otp = await (
-            await conn.execute(
-                """
-                SELECT id, code_hash, attempts, expires_at <= now() AS expired
-                  FROM otp_codes
-                 WHERE phone = %s AND purpose = 'login' AND consumed_at IS NULL
-                 ORDER BY created_at DESC
-                 LIMIT 1
-                   FOR UPDATE
-                """,
-                (phone,),
-            )
-        ).fetchone()
-
-        if otp is None or otp["expired"]:
-            failure = ApiError(400, "otp_expired", "This code has expired. Please request a new one.")
-        elif otp["attempts"] >= settings.otp_max_attempts:
-            failure = ApiError(429, "otp_too_many_attempts", "Too many wrong attempts. Please request a new code.")
-        elif not security.constant_time_equals(otp["code_hash"], _otp_hash(settings, phone, "login", code)):
-            attempts = otp["attempts"] + 1
-            await conn.execute("UPDATE otp_codes SET attempts = %s WHERE id = %s", (attempts, otp["id"]))
-            left = settings.otp_max_attempts - attempts
-            failure = ApiError(400, "otp_invalid", "Incorrect code", attempts_left=left)
-        else:
-            await conn.execute("UPDATE otp_codes SET consumed_at = now() WHERE id = %s", (otp["id"],))
+        failure = await consume_otp(conn, settings, phone=phone, purpose="login", code=code)
+        if failure is None:
             result = await _sign_in_by_phone(conn, settings, phone, client_app, user_agent, ip)
 
     # Raised after the transaction so the attempt counter is saved
@@ -504,6 +491,38 @@ async def verify_login_otp(
         raise failure
     assert result is not None
     return result
+
+
+async def consume_otp(
+    conn: AsyncConnection, settings: Settings, *, phone: str, purpose: str, code: str
+) -> ApiError | None:
+    """Check `code` against the newest code for phone + purpose, inside the caller's
+    transaction. Returns None (and uses up the code) on success, or the error to
+    raise once the transaction has been committed (so wrong attempts are counted)."""
+    otp = await (
+        await conn.execute(
+            """
+            SELECT id, code_hash, attempts, expires_at <= now() AS expired
+              FROM otp_codes
+             WHERE phone = %s AND purpose = %s AND consumed_at IS NULL
+             ORDER BY created_at DESC
+             LIMIT 1
+               FOR UPDATE
+            """,
+            (phone, purpose),
+        )
+    ).fetchone()
+
+    if otp is None or otp["expired"]:
+        return ApiError(400, "otp_expired", "This code has expired. Please request a new one.")
+    if otp["attempts"] >= settings.otp_max_attempts:
+        return ApiError(429, "otp_too_many_attempts", "Too many wrong attempts. Please request a new code.")
+    if not security.constant_time_equals(otp["code_hash"], _otp_hash(settings, phone, purpose, code)):
+        attempts = otp["attempts"] + 1
+        await conn.execute("UPDATE otp_codes SET attempts = %s WHERE id = %s", (attempts, otp["id"]))
+        return ApiError(400, "otp_invalid", "Incorrect code", attempts_left=settings.otp_max_attempts - attempts)
+    await conn.execute("UPDATE otp_codes SET consumed_at = now() WHERE id = %s", (otp["id"],))
+    return None
 
 
 async def _sign_in_by_phone(
