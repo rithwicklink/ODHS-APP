@@ -11,6 +11,8 @@ export interface User {
 	phone: string | null;
 	avatarUrl: string | null;
 	gender: 'male' | 'female' | 'other' | 'prefer_not_to_say' | null;
+	/** False for a number typed in during setup (no SMS code yet); true after an OTP sign-in. */
+	phoneVerified: boolean;
 }
 
 export interface AuthResponse extends TokenPair {
@@ -18,7 +20,7 @@ export interface AuthResponse extends TokenPair {
 	isNewUser: boolean;
 	/** True until the user has a verified phone number (needed before booking). */
 	needsPhone: boolean;
-	/** True until name, verified mobile number and an address are saved (setup screen). */
+	/** True until name, mobile number and an address are saved (setup screen). */
 	needsOnboarding: boolean;
 	hasPartner: boolean;
 }

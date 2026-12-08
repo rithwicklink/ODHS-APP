@@ -68,6 +68,7 @@ class UserOut(CamelModel):
     phone: str | None
     avatar_url: str | None
     gender: Gender | None = None
+    phone_verified: bool = False
 
 
 class TokenPair(CamelModel):
@@ -82,7 +83,7 @@ class AuthResponse(TokenPair):
     user: UserOut
     is_new_user: bool
     needs_phone: bool       # true until the user has a verified phone (needed to book)
-    needs_onboarding: bool  # true until name, verified phone and an address are saved
+    needs_onboarding: bool  # true until name, phone and an address are saved
     has_partner: bool       # true if the user has registered a partner business
 
 

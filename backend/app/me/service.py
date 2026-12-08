@@ -35,31 +35,53 @@ def _required(field: str) -> ApiError:
 
 async def update_profile(conn: AsyncConnection, user_id: uuid.UUID, body: ProfileUpdate) -> dict[str, Any]:
     changes = body.model_dump(include=body.model_fields_set)
-    if "full_name" in changes and changes["full_name"] is None:
-        raise _required("fullName")
-    if changes:
-        assignments = sql.SQL(", ").join(
-            sql.SQL("{} = {}").format(sql.Identifier(column), sql.Placeholder(column)) for column in changes
-        )
-        await conn.execute(
-            sql.SQL("UPDATE users SET {} WHERE id = {}").format(assignments, sql.Placeholder("user_id")),
-            {**changes, "user_id": user_id},
-        )
+    for field, name in (("full_name", "fullName"), ("phone", "phone")):
+        if field in changes and changes[field] is None:
+            raise _required(name)
+
+    try:
+        async with conn.transaction():
+            if "phone" in changes:
+                current = await (
+                    await conn.execute("SELECT phone::text AS phone FROM users WHERE id = %s FOR UPDATE", (user_id,))
+                ).fetchone()
+                if current["phone"] == changes["phone"]:
+                    del changes["phone"]  # same number: keep it (and whether it is verified)
+                else:
+                    owner = await _phone_owner(conn, changes["phone"])
+                    if owner is not None and owner != user_id:
+                        raise _PHONE_IN_USE
+                    changes["phone_verified_at"] = None  # a new number starts unverified
+            if changes:
+                assignments = sql.SQL(", ").join(
+                    sql.SQL("{} = {}").format(sql.Identifier(column), sql.Placeholder(column)) for column in changes
+                )
+                await conn.execute(
+                    sql.SQL("UPDATE users SET {} WHERE id = {}").format(assignments, sql.Placeholder("user_id")),
+                    {**changes, "user_id": user_id},
+                )
+    except UniqueViolation:
+        # another account took this number between the check and the update
+        raise _PHONE_IN_USE from None
     return await auth_service.load_user(conn, user_id)
 
 
 # --- phone --------------------------------------------------------------------
 
 
-async def _phone_owner(conn: AsyncConnection, phone: str) -> uuid.UUID | None:
-    row = await (await conn.execute("SELECT id FROM users WHERE phone = %s", (phone,))).fetchone()
+async def _phone_owner(conn: AsyncConnection, phone: str, *, verified_only: bool = False) -> uuid.UUID | None:
+    query = "SELECT id FROM users WHERE phone = %s"
+    if verified_only:
+        query += " AND phone_verified_at IS NOT NULL"
+    row = await (await conn.execute(query, (phone,))).fetchone()
     return row["id"] if row else None
 
 
 async def send_phone_code(
     conn: AsyncConnection, settings: Settings, sms: SmsSender, *, user_id: uuid.UUID, phone: str, ip: str | None
 ) -> None:
-    owner = await _phone_owner(conn, phone)
+    # A number another account only typed in (unverified) can still be proved here.
+    owner = await _phone_owner(conn, phone, verified_only=True)
     if owner is not None and owner != user_id:
         raise _PHONE_IN_USE
     await auth_service.send_otp(conn, settings, sms, phone=phone, purpose="verify_phone", ip=ip)
@@ -71,7 +93,7 @@ async def verify_phone(
     failure: ApiError | None = None
     try:
         async with conn.transaction():
-            owner = await _phone_owner(conn, phone)
+            owner = await _phone_owner(conn, phone, verified_only=True)
             if owner is not None and owner != user_id:
                 failure = _PHONE_IN_USE
             else:
@@ -79,6 +101,9 @@ async def verify_phone(
                     conn, settings, phone=phone, purpose="verify_phone", code=code
                 )
             if failure is None:
+                unverified_holder = await _phone_owner(conn, phone)
+                if unverified_holder is not None and unverified_holder != user_id:
+                    await auth_service.release_unverified_phone(conn, unverified_holder)
                 await conn.execute(
                     "UPDATE users SET phone = %s, phone_verified_at = now() WHERE id = %s", (phone, user_id)
                 )

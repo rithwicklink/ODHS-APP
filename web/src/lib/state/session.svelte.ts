@@ -40,7 +40,7 @@ function writeSaved(saved: Saved | null): void {
 class Session {
 	user = $state<User | null>(null);
 	needsPhone = $state(false);
-	/** True until name, verified mobile number and an address are saved. */
+	/** True until name, mobile number and an address are saved. */
 	needsOnboarding = $state(false);
 	status = $state<'unknown' | 'signed_in' | 'signed_out'>('unknown');
 

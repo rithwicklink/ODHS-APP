@@ -7,10 +7,10 @@
 		Check, Home, Briefcase, Building, MapPin, Pencil, Plus, Smartphone, Star, Trash2, BadgeCheck, Mail
 	} from 'lucide-svelte';
 	import AddressForm from '#lib/components/AddressForm.svelte';
-	import { ApiError, errorMessage } from '#lib/api/client.ts';
+	import { errorMessage } from '#lib/api/client.ts';
 	import {
-		GENDERS, addressSummary, createAddress, deleteAddress, listAddresses, listLocalities, sendPhoneCode,
-		updateAddress, updateMe, verifyPhone, type Address, type AddressInput, type Gender, type Locality
+		GENDERS, addressSummary, createAddress, deleteAddress, listAddresses, listLocalities,
+		updateAddress, updateMe, type Address, type AddressInput, type Gender, type Locality
 	} from '#lib/api/me.ts';
 	import { session } from '#lib/state/session.svelte.ts';
 
@@ -46,54 +46,28 @@
 	}
 
 	// --- mobile number ------------------------------------------------------------
+	// No SMS service yet: a new number is saved straight away, marked "Not verified".
 	let changingPhone = $state(false);
 	let mobile = $state('');
-	let code = $state('');
-	let codeSent = $state(false);
 	let phoneBusy = $state(false);
 	let phoneError = $state('');
-	let resendIn = $state(0);
-	let resendTimer: ReturnType<typeof setInterval> | undefined;
 	const mobileValid = $derived(/^[6-9]\d{9}$/.test(mobile));
 
 	function startPhoneChange() {
 		changingPhone = true;
 		mobile = '';
-		code = '';
-		codeSent = false;
 		phoneError = '';
 	}
 
-	async function sendCode() {
+	async function savePhone(event: SubmitEvent) {
+		event.preventDefault();
 		phoneBusy = true;
 		phoneError = '';
 		try {
-			const sent = await sendPhoneCode(mobile);
-			codeSent = true;
-			code = '';
-			clearInterval(resendTimer);
-			resendIn = sent.resendAfter;
-			resendTimer = setInterval(() => {
-				resendIn -= 1;
-				if (resendIn <= 0) clearInterval(resendTimer);
-			}, 1000);
-		} catch (e) {
-			phoneError = errorMessage(e);
-		} finally {
-			phoneBusy = false;
-		}
-	}
-
-	async function confirmCode() {
-		phoneBusy = true;
-		phoneError = '';
-		try {
-			session.update(await verifyPhone(mobile, code));
+			session.update(await updateMe({ phone: mobile }));
 			changingPhone = false;
 		} catch (e) {
-			const left = e instanceof ApiError ? e.details.attemptsLeft : undefined;
-			phoneError = typeof left === 'number' ? `${errorMessage(e)}. ${left} attempts left.` : errorMessage(e);
-			code = '';
+			phoneError = errorMessage(e);
 		} finally {
 			phoneBusy = false;
 		}
@@ -163,7 +137,6 @@
 
 	onMount(() => {
 		loadAddresses();
-		return () => clearInterval(resendTimer);
 	});
 </script>
 
@@ -254,9 +227,13 @@
 							{#if session.user?.phone}
 								<div>
 									<p class="font-bold">+91 {session.user.phone.replace(/(\d{5})(\d{5})/, '$1 $2')}</p>
-									<p class="text-xs text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
-										<BadgeCheck size={13} /> Verified
-									</p>
+									{#if session.user.phoneVerified}
+										<p class="text-xs text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
+											<BadgeCheck size={13} /> Verified
+										</p>
+									{:else}
+										<p class="text-xs text-neutral-500 font-semibold">Not verified</p>
+									{/if}
 								</div>
 							{:else}
 								<p class="text-sm text-neutral-500">No mobile number yet</p>
@@ -270,7 +247,7 @@
 						</button>
 					</div>
 				{:else}
-					<div in:fade={{ duration: 150 }} class="space-y-3">
+					<form in:fade={{ duration: 150 }} onsubmit={savePhone} class="space-y-3">
 						<input
 							type="tel"
 							inputmode="numeric"
@@ -281,61 +258,29 @@
 							oninput={(e) => {
 								mobile = e.currentTarget.value.replace(/\D/g, '').slice(0, 10);
 								e.currentTarget.value = mobile;
-								codeSent = false;
 							}}
 							class={inputClass}
 						/>
-						{#if codeSent}
-							<input
-								inputmode="numeric"
-								autocomplete="one-time-code"
-								aria-label="Verification code"
-								placeholder="4-digit code sent to +91 {mobile}"
-								maxlength="4"
-								value={code}
-								oninput={(e) => {
-									code = e.currentTarget.value.replace(/\D/g, '').slice(0, 4);
-									e.currentTarget.value = code;
-								}}
-								class="{inputClass} tracking-widest"
-							/>
-						{/if}
 						{#if phoneError}
 							<p role="alert" class="text-xs font-semibold text-red-600 dark:text-red-400">{phoneError}</p>
 						{/if}
 						<div class="flex flex-wrap items-center gap-2">
-							{#if codeSent}
-								<button
-									onclick={confirmCode}
-									disabled={code.length !== 4 || phoneBusy}
-									class="px-6 py-3 rounded-2xl bg-black dark:bg-white text-white dark:text-black text-xs font-extrabold disabled:opacity-40 cursor-pointer"
-								>
-									{phoneBusy ? 'Verifying…' : 'Verify & save'}
-								</button>
-								<button
-									onclick={sendCode}
-									disabled={resendIn > 0 || phoneBusy}
-									class="px-4 py-3 text-xs font-bold text-amber-600 dark:text-amber-400 disabled:text-neutral-400 cursor-pointer"
-								>
-									{resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend code'}
-								</button>
-							{:else}
-								<button
-									onclick={sendCode}
-									disabled={!mobileValid || phoneBusy}
-									class="px-6 py-3 rounded-2xl bg-black dark:bg-white text-white dark:text-black text-xs font-extrabold disabled:opacity-40 cursor-pointer"
-								>
-									{phoneBusy ? 'Sending…' : 'Send code'}
-								</button>
-							{/if}
 							<button
+								type="submit"
+								disabled={!mobileValid || phoneBusy}
+								class="px-6 py-3 rounded-2xl bg-black dark:bg-white text-white dark:text-black text-xs font-extrabold disabled:opacity-40 cursor-pointer"
+							>
+								{phoneBusy ? 'Saving…' : 'Save number'}
+							</button>
+							<button
+								type="button"
 								onclick={() => (changingPhone = false)}
 								class="px-4 py-3 rounded-2xl bg-black/[0.05] dark:bg-white/[0.08] text-xs font-bold cursor-pointer"
 							>
 								Cancel
 							</button>
 						</div>
-					</div>
+					</form>
 				{/if}
 			</section>
 		</div>

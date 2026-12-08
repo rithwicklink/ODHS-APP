@@ -46,7 +46,13 @@ Google and SMS are faked, so the tests make no network calls.
 | POST | `/v1/auth/logout` | Sign out this device |
 
 The sign-in responses include `needsOnboarding`: true until the user has a name,
-a verified phone and at least one saved address (the customer setup screen).
+a phone number (verified or not) and at least one saved address (the customer setup screen).
+
+**Phone numbers without SMS:** until an SMS service is connected, the apps save the
+number with `PATCH /v1/me {"phone": ...}`. It is stored unverified (`phoneVerified: false`).
+It becomes verified when that number signs in with an OTP or uses `/v1/me/phone/verify`.
+Proving a number with a code wins: an account that only typed the number in loses it
+(and is asked for a number again at setup).
 
 ## Profile and address endpoints
 
@@ -54,10 +60,10 @@ All need `Authorization: Bearer <accessToken>`, except `/v1/cities/...`.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/v1/me` | Signed-in user's profile (+ `needsPhone`, `needsOnboarding`) |
-| PATCH | `/v1/me` | Change `fullName` and/or `gender` (`male`, `female`, `other`, `prefer_not_to_say`) |
-| POST | `/v1/me/phone/send` | Send a code to add or change the mobile number |
-| POST | `/v1/me/phone/verify` | Save the number with the code (`409 phone_in_use` if another account has it) |
+| GET | `/v1/me` | Signed-in user's profile (+ `phoneVerified`, `needsPhone`, `needsOnboarding`) |
+| PATCH | `/v1/me` | Change `fullName`, `gender` (`male`, `female`, `other`, `prefer_not_to_say`) and/or `phone` (saved unverified; `409 phone_in_use` if another account has it) |
+| POST | `/v1/me/phone/send` | Send a code to verify a number (for when SMS is connected) |
+| POST | `/v1/me/phone/verify` | Save the number as verified with the code |
 | GET | `/v1/me/addresses` | Saved addresses, default first |
 | POST | `/v1/me/addresses` | Save an address (the first one becomes the default) |
 | PATCH | `/v1/me/addresses/{id}` | Edit an address; `{"isDefault": true}` makes it the default |

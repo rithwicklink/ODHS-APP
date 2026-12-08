@@ -126,6 +126,50 @@ def test_phone_of_another_account_is_refused(client, fake_sms, google_user):
     assert response.json()["error"]["code"] == "phone_in_use"
 
 
+def test_save_phone_without_code(client, db, google_user):
+    response = client.patch("/v1/me", json={"phone": "+91 98765 43210"}, headers=google_user)
+    assert response.status_code == 200, response.text
+    me = response.json()
+    assert me["phone"] == PHONE and me["phoneVerified"] is False and me["needsPhone"] is True
+
+
+def test_changing_phone_resets_verification(client, fake_sms, google_user):
+    verify_phone(client, google_user, fake_sms)
+    same = client.patch("/v1/me", json={"phone": PHONE}, headers=google_user).json()
+    assert same["phoneVerified"] is True  # same number: still verified
+    other = client.patch("/v1/me", json={"phone": "9123456780"}, headers=google_user).json()
+    assert other["phone"] == "9123456780" and other["phoneVerified"] is False
+
+
+def test_saving_phone_of_another_account_is_refused(client, fake_sms, google_user):
+    phone_user(client, fake_sms)
+    response = client.patch("/v1/me", json={"phone": PHONE}, headers=google_user)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "phone_in_use"
+    assert client.patch("/v1/me", json={"phone": None}, headers=google_user).status_code == 422
+
+
+def test_otp_sign_in_takes_unverified_number(client, db, fake_sms, google_user):
+    client.patch("/v1/me", json={"phone": PHONE}, headers=google_user)  # typed in, never proved
+
+    owner = phone_user(client, fake_sms)  # the real owner signs in with the SMS code
+    assert owner["isNewUser"] is True and owner["user"]["phone"] == PHONE
+    google_me = client.get("/v1/me", headers=google_user).json()
+    assert google_me["phone"] is None and google_me["needsOnboarding"] is True
+
+
+def test_verifying_takes_unverified_number(client, make_client, settings, fake_sms, google_user):
+    client.patch("/v1/me", json={"phone": PHONE}, headers=google_user)
+    other_client = make_client(settings)
+    other = phone_user(other_client, fake_sms, "9123456780")
+    other_headers = {"Authorization": f"Bearer {other['accessToken']}"}
+
+    response = verify_phone(other_client, other_headers, fake_sms, phone=PHONE)
+    assert response.status_code == 200, response.text
+    assert response.json()["phone"] == PHONE and response.json()["phoneVerified"] is True
+    assert client.get("/v1/me", headers=google_user).json()["phone"] is None
+
+
 # --- addresses ----------------------------------------------------------------
 
 
@@ -226,3 +270,10 @@ def test_onboarding_complete_after_name_phone_and_address(client, fake_sms, goog
     # and the next sign-in says so too
     again = sign_in_with_google(client, app="customer_web", redirect=WEB_REDIRECT).json()
     assert again["needsOnboarding"] is False and again["user"]["gender"] == "female"
+
+
+def test_unverified_phone_completes_onboarding(client, google_user):
+    client.patch("/v1/me", json={"gender": "male", "phone": PHONE}, headers=google_user)
+    add_address(client, google_user)
+    me = client.get("/v1/me", headers=google_user).json()
+    assert me["needsOnboarding"] is False and me["needsPhone"] is True
