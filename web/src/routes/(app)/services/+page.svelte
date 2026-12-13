@@ -1,6 +1,6 @@
 <!-- src/routes/(app)/services/+page.svelte -->
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { goto, replaceState } from '$app/navigation';
 	import { fade } from 'svelte/transition';
 	import {
 		Search,
@@ -13,33 +13,72 @@
 		ArrowRight,
 		LayoutGrid,
 		LoaderCircle,
+		ArrowUpDown,
+		CalendarCheck,
 		X
 	} from 'lucide-svelte';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import { errorMessage } from '#lib/api/client.ts';
-	import { listLocalities, type Locality } from '#lib/api/me.ts';
-	import { formatPrice, listCategories, listServices, type Category, type ServiceItem } from '#lib/api/catalogue.ts';
+	import { listAddresses, listLocalities, type Locality } from '#lib/api/me.ts';
+	import {
+		formatPrice,
+		listCategories,
+		listServices,
+		type Category,
+		type ServiceItem,
+		type ServiceQuery,
+		type ServiceSort
+	} from '#lib/api/catalogue.ts';
 	import { categoryStyle } from '#lib/catalogue-style.ts';
 	import { booking } from '#lib/state/booking.svelte.ts';
+
+	const PAGE_SIZE = 12;
+	const SORTS: { value: ServiceSort; label: string }[] = [
+		{ value: 'rating', label: 'Top rated' },
+		{ value: 'popular', label: 'Most booked' },
+		{ value: 'price_asc', label: 'Price: low to high' },
+		{ value: 'price_desc', label: 'Price: high to low' }
+	];
+	type ProviderFilter = 'All' | 'Agency' | 'Individual';
+
+	// Filters start from the link, e.g. /services?category=plumbing&sort=price_asc&locality=2&today=1
+	const start = page.url.searchParams;
+	const startLocality = start.get('locality'); // a locality id, 'all', or not set (= your saved area)
 
 	let localities = $state<Locality[]>([]);
 	let categories = $state<Category[]>([]);
 
-	let selectedLocality = $state<number | ''>('');
-	let selectedCategory = $state(page.url.searchParams.get('category') ?? 'All');
-	let providerFilter = $state<'All' | 'Agency' | 'Individual'>('All');
-	let searchQuery = $state('');
-	let debouncedQuery = $state('');
+	let selectedLocality = $state<number | ''>(startLocality && startLocality !== 'all' ? Number(startLocality) || '' : '');
+	let selectedCategory = $state(start.get('category') ?? 'All');
+	let providerFilter = $state<ProviderFilter>(
+		start.get('type') === 'agency' ? 'Agency' : start.get('type') === 'individual' ? 'Individual' : 'All'
+	);
+	let searchQuery = $state(start.get('q') ?? '');
+	let debouncedQuery = $state((start.get('q') ?? '').trim());
+	let sort = $state<ServiceSort>(SORTS.find((o) => o.value === start.get('sort'))?.value ?? 'rating');
+	let todayOnly = $state(start.get('today') === '1');
+	// Wait for the saved address before the first search, unless the link already picked a location.
+	let localityReady = $state(startLocality !== null);
 
 	let services = $state<ServiceItem[]>([]);
 	let total = $state(0);
 	let loading = $state(true);
+	let loadingMore = $state(false);
 	let errorText = $state('');
 
 	const selectedLocationName = $derived(
 		localities.find((l) => l.id === selectedLocality)?.name ?? 'All Kozhikode'
 	);
+
+	const query = $derived<ServiceQuery>({
+		category: selectedCategory === 'All' ? undefined : selectedCategory,
+		providerType: providerFilter === 'All' ? undefined : (providerFilter.toLowerCase() as 'agency' | 'individual'),
+		locality: selectedLocality === '' ? undefined : selectedLocality,
+		q: debouncedQuery || undefined,
+		availableToday: todayOnly ? true : undefined,
+		sort
+	});
 
 	// Wait until typing pauses before searching.
 	$effect(() => {
@@ -48,20 +87,31 @@
 		return () => clearTimeout(timer);
 	});
 
-	// Reload whenever a filter changes; ignore answers to older requests.
+	// Keep the filters in the address bar (without adding history entries), so reload,
+	// Back from a service and shared links keep them.
+	$effect(() => {
+		if (!localityReady) return;
+		const params = new URLSearchParams();
+		if (query.category) params.set('category', query.category);
+		if (query.q) params.set('q', query.q);
+		if (query.providerType) params.set('type', query.providerType);
+		params.set('locality', query.locality === undefined ? 'all' : String(query.locality));
+		if (query.sort && query.sort !== 'rating') params.set('sort', query.sort);
+		if (query.availableToday) params.set('today', '1');
+		const target = `/services?${params}`;
+		if (target !== window.location.pathname + window.location.search) replaceState(target, {});
+	});
+
+	// Reload the first page whenever a filter changes; ignore answers to older requests.
 	let requestNo = 0;
 	$effect(() => {
-		const query = {
-			category: selectedCategory === 'All' ? undefined : selectedCategory,
-			providerType: providerFilter === 'All' ? undefined : (providerFilter.toLowerCase() as 'agency' | 'individual'),
-			locality: selectedLocality === '' ? undefined : selectedLocality,
-			q: debouncedQuery || undefined,
-			limit: 50
-		};
+		if (!localityReady) return;
+		const q = { ...query, limit: PAGE_SIZE, offset: 0 };
 		const mine = ++requestNo;
 		loading = true;
+		loadingMore = false;
 		errorText = '';
-		listServices(query)
+		listServices(q)
 			.then((result) => {
 				if (mine !== requestNo) return;
 				services = result.items;
@@ -75,11 +125,37 @@
 			});
 	});
 
+	async function loadMore() {
+		const mine = requestNo;
+		loadingMore = true;
+		try {
+			const result = await listServices({ ...query, limit: PAGE_SIZE, offset: services.length });
+			if (mine !== requestNo) return;
+			const seen = new Set(services.map((s) => s.id));
+			services = [...services, ...result.items.filter((s) => !seen.has(s.id))];
+			total = result.total;
+		} catch (e) {
+			if (mine === requestNo) errorText = errorMessage(e);
+		} finally {
+			if (mine === requestNo) loadingMore = false;
+		}
+	}
+
 	onMount(async () => {
+		const savedArea = localityReady
+			? Promise.resolve(null)
+			: listAddresses()
+					.then((list) => (list.find((a) => a.isDefault) ?? list[0])?.localityId ?? null)
+					.catch(() => null);
 		try {
 			[localities, categories] = await Promise.all([listLocalities(), listCategories()]);
 		} catch (e) {
 			errorText = errorMessage(e);
+		}
+		if (!localityReady) {
+			const area = await savedArea;
+			if (area !== null) selectedLocality = area;
+			localityReady = true;
 		}
 	});
 
@@ -87,6 +163,8 @@
 		selectedLocality !== '' ||
 			selectedCategory !== 'All' ||
 			providerFilter !== 'All' ||
+			todayOnly ||
+			sort !== 'rating' ||
 			searchQuery.trim().length > 0
 	);
 
@@ -94,6 +172,8 @@
 		selectedLocality = '';
 		selectedCategory = 'All';
 		providerFilter = 'All';
+		todayOnly = false;
+		sort = 'rating';
 		searchQuery = '';
 	}
 
@@ -109,7 +189,7 @@
 		<div>
 			<h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight">Services</h1>
 			<p class="text-sm sm:text-base text-neutral-500 dark:text-neutral-400 mt-1.5">
-				Verified agencies & professionals in
+				Verified agencies & professionals serving
 				<span class="font-bold text-neutral-900 dark:text-white">{selectedLocationName}</span>
 			</p>
 		</div>
@@ -182,7 +262,29 @@
 		</div>
 
 		<!-- Compact Segmented Control -->
-		<div class="flex items-center gap-3 self-start lg:self-auto">
+		<div class="flex flex-wrap items-center gap-3 self-start lg:self-auto">
+			<button
+				onclick={() => (todayOnly = !todayOnly)}
+				aria-pressed={todayOnly}
+				class="px-4 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer {todayOnly
+					? 'bg-emerald-600 text-white shadow-sm'
+					: 'bg-black/[0.05] dark:bg-white/[0.06] text-neutral-600 dark:text-neutral-300 hover:text-black dark:hover:text-white'}"
+			>
+				<CalendarCheck size={14} /> Available today
+			</button>
+
+			<label
+				class="flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-full bg-black/[0.05] dark:bg-white/[0.06] text-xs font-bold text-neutral-600 dark:text-neutral-300"
+			>
+				<ArrowUpDown size={14} class="shrink-0" />
+				<span class="sr-only">Sort by</span>
+				<select bind:value={sort} aria-label="Sort by" class="bg-transparent focus:outline-none cursor-pointer">
+					{#each SORTS as opt (opt.value)}
+						<option value={opt.value} class="bg-white dark:bg-neutral-900 text-black dark:text-white">{opt.label}</option>
+					{/each}
+				</select>
+			</label>
+
 			<div
 				class="inline-flex items-center p-1 rounded-full bg-black/[0.05] dark:bg-white/[0.06] w-fit"
 			>
@@ -219,7 +321,8 @@
 			{#if loading}
 				<span class="inline-flex items-center gap-2"><LoaderCircle size={14} class="animate-spin" /> Loading services…</span>
 			{:else}
-				Showing <strong class="text-neutral-900 dark:text-white">{total}</strong>
+				Showing <strong class="text-neutral-900 dark:text-white">{services.length}</strong>
+				{#if total > services.length}of <strong class="text-neutral-900 dark:text-white">{total}</strong>{/if}
 				{total === 1 ? 'service' : 'services'}
 			{/if}
 		</span>
@@ -236,9 +339,9 @@
 		<div
 			class="rounded-[2rem] p-16 text-center backdrop-blur-2xl bg-white/75 dark:bg-neutral-900/60 border border-white/60 dark:border-white/10 space-y-3"
 		>
-			<p class="text-xl font-extrabold">No services found in {selectedLocationName}</p>
+			<p class="text-xl font-extrabold">No services found serving {selectedLocationName}</p>
 			<p class="text-sm text-neutral-500 dark:text-neutral-400">
-				Try switching location to "All Kozhikode" or clearing your search.
+				Try switching location to "All Kozhikode", turning off "Available today" or clearing your search.
 			</p>
 			<button
 				onclick={resetFilters}
@@ -262,6 +365,9 @@
 						<div
 							class="h-32 rounded-2xl bg-gradient-to-br {theme.bg} bg-neutral-100/80 dark:bg-neutral-800/50 p-4 flex flex-col justify-between mb-5 relative overflow-hidden"
 						>
+							{#if service.coverPhoto}
+								<img src={service.coverPhoto} alt="" loading="lazy" class="absolute inset-0 w-full h-full object-cover" />
+							{/if}
 							<!-- Top Row: Provider Type & Rating -->
 							<div class="flex items-center justify-between gap-2 relative z-10">
 								<span
@@ -308,10 +414,14 @@
 							{service.providerName}
 						</p>
 
-						<div class="flex items-center gap-3 text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-3">
+						<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-neutral-500 dark:text-neutral-400 mb-3">
 							<span class="flex items-center gap-1"><MapPin size={13} /> {service.location}</span>
 							<span>•</span>
 							<span class="flex items-center gap-1"><Clock size={13} /> {service.duration}</span>
+							{#if service.availableToday}
+								<span>•</span>
+								<span class="font-bold text-emerald-600 dark:text-emerald-400">Available today</span>
+							{/if}
 						</div>
 
 						<p class="text-xs text-neutral-500 dark:text-neutral-400 line-clamp-2 leading-relaxed mb-6">
@@ -338,5 +448,21 @@
 				</div>
 			{/each}
 		</div>
+
+		{#if !loading && services.length < total}
+			<div class="flex justify-center pt-2">
+				<button
+					onclick={loadMore}
+					disabled={loadingMore}
+					class="px-8 py-3.5 rounded-full bg-black/[0.05] dark:bg-white/[0.08] text-sm font-extrabold flex items-center gap-2 hover:bg-black/10 dark:hover:bg-white/15 disabled:opacity-50 transition-colors cursor-pointer"
+				>
+					{#if loadingMore}
+						<LoaderCircle size={16} class="animate-spin" /> Loading…
+					{:else}
+						Load more ({total - services.length} more)
+					{/if}
+				</button>
+			</div>
+		{/if}
 	{/if}
 </div>
