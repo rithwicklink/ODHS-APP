@@ -8,7 +8,7 @@ import { usePalette } from '@/theme';
 
 export default function RootLayout() {
 	const hydrated = useHydrated();
-	const isRegistered = usePartnerStore((s) => s.token !== null && s.profile !== null);
+	const signedIn = usePartnerStore((s) => s.accessToken !== null && s.account !== 'signed_out');
 	const c = usePalette();
 
 	if (!hydrated) return <View style={{ flex: 1, backgroundColor: c.background }} />;
@@ -17,13 +17,14 @@ export default function RootLayout() {
 		<SafeAreaProvider>
 			<StatusBar style="auto" />
 			<Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.background } }}>
-				{/* Signed out, or signed in but registration not finished */}
-				<Stack.Protected guard={!isRegistered}>
+				{/* Signed out: welcome and sign-in */}
+				<Stack.Protected guard={!signedIn}>
 					<Stack.Screen name="(auth)" />
 				</Stack.Protected>
 
-				{/* Registered partners */}
-				<Stack.Protected guard={isRegistered}>
+				{/* Signed in. Without a verified partner business the tabs layout shows
+				    "Registration coming soon" / "under review" instead (AccountStatus). */}
+				<Stack.Protected guard={signedIn}>
 					<Stack.Screen name="(tabs)" />
 					<Stack.Screen name="job/[id]" options={headerOptions('Job details', c)} />
 					<Stack.Screen name="service/edit" options={{ ...headerOptions('Service', c), presentation: 'modal' }} />
@@ -31,6 +32,10 @@ export default function RootLayout() {
 					<Stack.Screen name="profile-edit" options={headerOptions('Business details', c)} />
 					<Stack.Screen name="documents" options={headerOptions('Verification documents', c)} />
 				</Stack.Protected>
+
+				{/* Google sign-in returns here (see app/auth.tsx). Listed last: when the
+				    signed-in state changes, the app moves to the first screen allowed above. */}
+				<Stack.Screen name="auth" />
 			</Stack>
 		</SafeAreaProvider>
 	);

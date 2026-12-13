@@ -22,6 +22,17 @@ uvicorn app.main:create_app --factory --reload
 Interactive docs: http://localhost:8000/v1/docs
 
 In development, OTP codes are printed in the server log instead of being sent by SMS.
+To test on a phone without reading the log, set a fixed test code in `.env`:
+`DEV_OTP_CODE=1234` (every sign-in code is then 1234; refused in production).
+
+**Partner app on a phone (Expo Go):** start the API so other devices on your Wi-Fi can
+reach it: `uvicorn app.main:create_app --factory --reload --host 0.0.0.0`. The app finds
+the API at your computer's address, port 8000. If the phone can't connect, allow port
+8000 through the computer's firewall (Windows asks the first time; choose Private networks).
+
+**Partner app in a browser** (`npx expo start --web`, port 8081): add
+`http://localhost:8081` to `CORS_ORIGINS`, and for Google sign-in add
+`http://localhost:8081/auth` to the `partner_app` list in `ALLOWED_REDIRECTS`.
 
 ## Tests
 
@@ -82,9 +93,21 @@ Rules behind these answers:
 
 Only active services from **verified** partners in **live** cities are listed.
 Until partners can register, `python db/migrate.py --demo` loads demo data (`db/demo/`):
-8 partners with 13 services, the areas each one serves, and demo customers with
-completed past bookings and reviews (so ratings come from real reviews). It refuses to
-run when `ENVIRONMENT=production`.
+8 partners with 13 services, the areas each one serves, team members for two agencies,
+one partner still under review, and demo customers with completed past bookings and
+reviews (so ratings come from real reviews). It refuses to run when `ENVIRONMENT=production`.
+
+Demo partner sign-in phones (partner app, test code):
+
+| Phone | Partner |
+|---|---|
+| 70000 00001 | Calicut CoolTech AC Care (agency, team of 2) |
+| 70000 00002 | Malabar Deep Cleaners (agency, team of 3) |
+| 70000 00003 | Shaji Plumbing Works (individual) — *Leaking Pipe & Tap Repair* |
+| 70000 00004 | Rajan K. (Master Electrician) |
+| 70000 00005 – 08 | Zamorin Car & Sofa Spa, ElectroFix, AquaFlow, BreezeCare |
+| 70000 00009 | Fresh Start Electricals — under review (no jobs) |
+| any other number | No business: "Registration coming soon" |
 
 ## Booking endpoints
 
@@ -99,7 +122,13 @@ Customer (web app):
 | GET | `/v1/bookings/{code}` | One booking with its status history (`events`) |
 | POST | `/v1/bookings/{code}/cancel` | Cancel (`{reason?}`) while waiting or confirmed |
 
-Partner (partner app; signed in with OTP and `app: "partner_app"`, verified partners only):
+Partner (partner app; signed in with Google or the test code and `app: "partner_app"`):
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/v1/partner/me` | My business: name, type, `verificationStatus` (pending/verified/rejected), areas, categories, `team`, `services`, `offerTimeoutMinutes`. Works before verification; 404 `not_a_partner` when the account has no business |
+
+Jobs (verified partners only):
 
 | Method | Path | What it does |
 |---|---|---|
@@ -184,5 +213,7 @@ Every error has the same shape:
   won't start with it; add a provider (e.g. MSG91 after DLT registration) in
   `app/auth/sms.py`.
 - **Online payment.** Pay now only saves the booking as unpaid.
-- **Partner app screens** for jobs (the API above is ready).
+- **Partner registration** from the app, and saving services, team, documents and
+  bank details from the partner app.
+- **Push notifications** for new jobs (the partner app checks every 15 s while open).
 - **The other endpoint groups** from the API plan (reviews posting, admin, …).

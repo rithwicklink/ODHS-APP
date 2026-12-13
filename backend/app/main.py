@@ -27,6 +27,7 @@ from app.db import open_pool
 from app.errors import register_error_handlers
 from app.me.router import cities_router
 from app.me.router import router as me_router
+from app.partners.router import router as partner_router
 
 log = logging.getLogger("need.api")
 
@@ -101,4 +102,5 @@ def create_app(
     app.include_router(catalogue_router, prefix=API_PREFIX)
     app.include_router(bookings_router, prefix=API_PREFIX)
     app.include_router(partner_jobs_router, prefix=API_PREFIX)
+    app.include_router(partner_router, prefix=API_PREFIX)
     return app

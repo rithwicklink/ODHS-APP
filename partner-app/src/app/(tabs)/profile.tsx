@@ -1,26 +1,25 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { Alert, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
+import { signOut } from '@/api/session';
 import { Badge, Body, Card, type IconName, Row, Screen } from '@/components/ui';
 import { registrationProgress } from '@/store/selectors';
 import { usePartnerStore } from '@/store/usePartnerStore';
 import { space, usePalette } from '@/theme';
+import { confirmAsync, showMessage } from '@/utils/dialog';
 import { formatDate, formatPhone } from '@/utils/format';
 
 export default function Profile() {
 	const c = usePalette();
 	const profile = usePartnerStore((s) => s.profile)!;
 	const teamSize = usePartnerStore((s) => s.team.length);
-	const signOut = usePartnerStore((s) => s.signOut);
 	const isAgency = profile.providerType === 'Agency';
 	const docsPct = Math.round(registrationProgress(profile) * 100);
 
-	const confirmSignOut = () =>
-		Alert.alert('Log out?', 'You will stop receiving job requests on this device.', [
-			{ text: 'Cancel', style: 'cancel' },
-			{ text: 'Log out', style: 'destructive', onPress: signOut }
-		]);
+	const confirmSignOut = async () => {
+		if (await confirmAsync('Log out?', 'You will stop receiving job requests on this device.', 'Log out', true)) await signOut();
+	};
 
 	return (
 		<Screen>
@@ -40,7 +39,7 @@ export default function Profile() {
 					/>
 				</Row>
 				<Body muted size={12}>
-					Partner ID {profile.id} · since {formatDate(profile.joinedAt)}
+					{profile.city} · partner since {formatDate(profile.joinedAt)}
 				</Body>
 			</Card>
 
@@ -53,7 +52,7 @@ export default function Profile() {
 			</Card>
 
 			<Card style={{ paddingVertical: space.xs }}>
-				<MenuItem icon="help-buoy-outline" label="Partner support" detail="Call or WhatsApp the partner desk" onPress={() => Alert.alert('Partner support', 'Mon–Sat, 8 AM – 8 PM\npartners@need.example')} />
+				<MenuItem icon="help-buoy-outline" label="Partner support" detail="Call or WhatsApp the partner desk" onPress={() => showMessage('Partner support', 'Mon–Sat, 8 AM – 8 PM\npartners@need.example')} />
 				<MenuItem icon="log-out-outline" label="Log out" danger onPress={confirmSignOut} last />
 			</Card>
 

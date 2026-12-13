@@ -3,137 +3,115 @@ import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
-import { demoJobs, demoPayouts, demoProfile, demoServices, demoTeam } from '@/data/seed';
 import type { Job, PartnerProfile, PartnerService, Payout, TeamMember } from '@/types/domain';
 
-export type StartJobResult = 'started' | 'wrong-otp' | 'not-found';
+/**
+ * signed_out  → welcome / sign-in screens
+ * not_partner → signed in, but no partner business ("Registration coming soon")
+ * partner     → `profile` is set (verified: workspace; pending/rejected: status screen)
+ */
+export type Account = 'signed_out' | 'not_partner' | 'partner';
+
+/** Which list a job belongs to (same tabs as GET /v1/partner/jobs). */
+export type JobTab = 'new' | 'upcoming' | 'completed' | 'cancelled';
+
+export function tabOf(job: Pick<Job, 'status'>): JobTab {
+	switch (job.status) {
+		case 'Offered':
+			return 'new';
+		case 'Accepted':
+		case 'InProgress':
+			return 'upcoming';
+		case 'Completed':
+			return 'completed';
+		default:
+			return 'cancelled';
+	}
+}
 
 interface PartnerState {
-	// --- session -----------------------------------------------------------
-	phone: string | null;
-	token: string | null;
-	/** Null until registration is submitted (or the demo account logs in). */
+	// --- session (from the API) -------------------------------------------------
+	accessToken: string | null;
+	refreshToken: string | null;
+	account: Account;
 	profile: PartnerProfile | null;
 
-	// --- operations --------------------------------------------------------
-	isOnline: boolean;
-	/** The live job ping currently on screen. Never persisted. */
-	incomingOffer: Job | null;
+	// --- jobs (from the API; cached so the app opens with the last known lists) ---
 	jobs: Job[];
+	/** New-job popups the partner closed with "Decide later" (still listed under Jobs → New). */
+	dismissedOffers: string[];
+
+	// --- not in the API yet: kept on this device only ------------------------------
 	services: PartnerService[];
 	team: TeamMember[];
 	payouts: Payout[];
 
-	// --- actions -----------------------------------------------------------
-	signIn: (phone: string, token: string) => void;
-	loadDemoAccount: () => void;
-	completeRegistration: (profile: PartnerProfile, services: PartnerService[]) => void;
-	updateProfile: (patch: Partial<PartnerProfile>) => void;
+	// --- actions -------------------------------------------------------------------
+	setTokens: (accessToken: string, refreshToken: string | null) => void;
+	setAccount: (account: Exclude<Account, 'signed_out'>, data?: { profile: PartnerProfile; services: PartnerService[]; team: TeamMember[] }) => void;
 	signOut: () => void;
 
-	setOnline: (online: boolean) => void;
-	receiveOffer: (job: Job) => void;
-	acceptOffer: () => Job | null;
-	declineOffer: () => void;
-	startJob: (jobId: string, otp: string) => StartJobResult;
-	completeJob: (jobId: string, cashCollected: boolean) => void;
-	cancelJob: (jobId: string) => void;
-	assignJob: (jobId: string, memberId: string | undefined) => void;
+	/** Replace one tab's jobs with a fresh list from the API. */
+	setJobsForTab: (tab: JobTab, jobs: Job[]) => void;
+	/** Insert or update one job (after accept, start, a detail refresh, ...). */
+	upsertJob: (job: Job) => void;
+	dismissOffer: (jobId: string) => void;
 
+	updateProfile: (patch: Partial<PartnerProfile>) => void;
 	upsertService: (service: PartnerService) => void;
 	toggleServiceActive: (serviceId: string) => void;
 	removeService: (serviceId: string) => void;
-
 	addTeamMember: (member: TeamMember) => void;
 	toggleTeamMember: (memberId: string) => void;
-
 	addPayout: (payout: Payout) => void;
 }
 
-const emptyOps = {
-	isOnline: false,
-	incomingOffer: null,
+const signedOut = {
+	accessToken: null,
+	refreshToken: null,
+	account: 'signed_out' as Account,
+	profile: null,
 	jobs: [] as Job[],
+	dismissedOffers: [] as string[],
 	services: [] as PartnerService[],
 	team: [] as TeamMember[],
 	payouts: [] as Payout[]
 };
 
-const updateJob = (jobs: Job[], id: string, patch: Partial<Job>) => jobs.map((j) => (j.id === id ? { ...j, ...patch } : j));
-
 export const usePartnerStore = create<PartnerState>()(
 	persist(
 		(set, get) => ({
-			phone: null,
-			token: null,
-			profile: null,
-			...emptyOps,
+			...signedOut,
 
-			signIn: (phone, token) => set({ phone, token }),
+			setTokens: (accessToken, refreshToken) => set({ accessToken, refreshToken }),
 
-			loadDemoAccount: () =>
-				set({
-					profile: demoProfile,
-					jobs: demoJobs,
-					services: demoServices,
-					team: demoTeam,
-					payouts: demoPayouts
-				}),
+			setAccount: (account, data) =>
+				set(
+					account === 'partner' && data
+						? { account, profile: data.profile, services: data.services, team: data.team }
+						: { account, profile: null, jobs: [], services: [], team: [] }
+				),
 
-			completeRegistration: (profile, services) => set({ ...emptyOps, profile, services }),
+			signOut: () => set({ ...signedOut }),
+
+			setJobsForTab: (tab, fresh) => {
+				const freshIds = new Set(fresh.map((j) => j.id));
+				const kept = get().jobs.filter((j) => tabOf(j) !== tab && !freshIds.has(j.id));
+				const dismissed = get().dismissedOffers.filter((id) => kept.some((j) => j.id === id) || freshIds.has(id));
+				set({ jobs: [...kept, ...fresh], dismissedOffers: dismissed });
+			},
+
+			upsertJob: (job) => {
+				const jobs = get().jobs;
+				set({ jobs: jobs.some((j) => j.id === job.id) ? jobs.map((j) => (j.id === job.id ? job : j)) : [...jobs, job] });
+			},
+
+			dismissOffer: (jobId) => set({ dismissedOffers: [...get().dismissedOffers, jobId] }),
 
 			updateProfile: (patch) => {
 				const { profile } = get();
 				if (profile) set({ profile: { ...profile, ...patch } });
 			},
-
-			signOut: () => set({ phone: null, token: null, profile: null, ...emptyOps }),
-
-			setOnline: (online) => set({ isOnline: online, incomingOffer: online ? get().incomingOffer : null }),
-
-			receiveOffer: (job) => {
-				const { isOnline, incomingOffer, profile } = get();
-				if (!isOnline || incomingOffer || profile?.verificationStatus !== 'verified') return;
-				set({ incomingOffer: job });
-			},
-
-			acceptOffer: () => {
-				const offer = get().incomingOffer;
-				if (!offer) return null;
-				if (offer.expiresAt && new Date(offer.expiresAt).getTime() < Date.now()) {
-					set({ incomingOffer: null });
-					return null;
-				}
-				const accepted: Job = { ...offer, status: 'Accepted', expiresAt: undefined };
-				set({ incomingOffer: null, jobs: [accepted, ...get().jobs] });
-				return accepted;
-			},
-
-			declineOffer: () => set({ incomingOffer: null }),
-
-			startJob: (jobId, otp) => {
-				const job = get().jobs.find((j) => j.id === jobId);
-				if (!job || job.status !== 'Accepted') return 'not-found';
-				if (job.otp !== otp.trim()) return 'wrong-otp';
-				set({ jobs: updateJob(get().jobs, jobId, { status: 'InProgress', startedAt: new Date().toISOString() }) });
-				return 'started';
-			},
-
-			completeJob: (jobId, cashCollected) => {
-				const job = get().jobs.find((j) => j.id === jobId);
-				if (!job || job.status !== 'InProgress') return;
-				set({
-					jobs: updateJob(get().jobs, jobId, {
-						status: 'Completed',
-						completedAt: new Date().toISOString(),
-						paymentStatus: job.paymentMethod === 'pay_after' && cashCollected ? 'Collected' : job.paymentStatus
-					})
-				});
-			},
-
-			cancelJob: (jobId) => set({ jobs: updateJob(get().jobs, jobId, { status: 'Cancelled' }) }),
-
-			assignJob: (jobId, memberId) => set({ jobs: updateJob(get().jobs, jobId, { assignedTo: memberId }) }),
 
 			upsertService: (service) => {
 				const exists = get().services.some((s) => s.id === service.id);
@@ -156,10 +134,11 @@ export const usePartnerStore = create<PartnerState>()(
 		}),
 		{
 			name: 'need-partner',
-			version: 1,
+			// v2: real sign-in. Data saved by the old demo version is dropped.
+			version: 2,
+			migrate: () => ({ ...signedOut }) as unknown as PartnerState,
 			storage: createJSONStorage(() => AsyncStorage),
-			// Live pings are ephemeral; partners always come back offline.
-			partialize: ({ incomingOffer: _offer, isOnline: _online, ...rest }) => rest
+			partialize: ({ dismissedOffers: _dismissed, ...rest }) => rest
 		}
 	)
 );
@@ -170,4 +149,11 @@ export function useHydrated(): boolean {
 		(onChange) => usePartnerStore.persist.onFinishHydration(onChange),
 		() => usePartnerStore.persist.hasHydrated()
 	);
+}
+
+/** New jobs that are still open, soonest deadline first. */
+export function openOffers(jobs: Job[], now = Date.now()): Job[] {
+	return jobs
+		.filter((j) => j.status === 'Offered' && (!j.respondBy || new Date(j.respondBy).getTime() > now))
+		.sort((a, b) => (a.respondBy ?? '').localeCompare(b.respondBy ?? ''));
 }

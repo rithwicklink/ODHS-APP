@@ -2,31 +2,40 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Text, View } from 'react-native';
 
 import { Badge, Card, CategoryIcon, type IconName, Row } from '@/components/ui';
-import { netAmount } from '@/store/selectors';
 import { usePalette } from '@/theme';
-import type { Job, JobStatus } from '@/types/domain';
-import { formatINR } from '@/utils/format';
+import type { Job } from '@/types/domain';
+import { formatINR, formatJobDate } from '@/utils/format';
 
-export const statusTone: Record<JobStatus, 'neutral' | 'accent' | 'success' | 'danger' | 'info'> = {
-	Offered: 'accent',
-	Accepted: 'info',
-	InProgress: 'accent',
-	Completed: 'success',
-	Cancelled: 'danger',
-	Declined: 'neutral'
-};
+type Tone = 'neutral' | 'accent' | 'success' | 'danger' | 'info';
 
-export const statusLabel: Record<JobStatus, string> = {
-	Offered: 'New',
-	Accepted: 'Upcoming',
-	InProgress: 'In progress',
-	Completed: 'Completed',
-	Cancelled: 'Cancelled',
-	Declined: 'Declined'
-};
+/** Badge text and colour for a job, including why it was cancelled. */
+export function jobBadge(job: Pick<Job, 'status' | 'cancelCode'>): { label: string; tone: Tone } {
+	switch (job.status) {
+		case 'Offered':
+			return { label: 'New request', tone: 'accent' };
+		case 'Accepted':
+			return { label: 'Upcoming', tone: 'info' };
+		case 'InProgress':
+			return { label: 'In progress', tone: 'accent' };
+		case 'Completed':
+			return { label: 'Completed', tone: 'success' };
+		default:
+			switch (job.cancelCode) {
+				case 'declined':
+					return { label: 'Declined by you', tone: 'neutral' };
+				case 'no_response':
+					return { label: 'Missed (no answer)', tone: 'danger' };
+				case 'customer':
+					return { label: 'Cancelled by customer', tone: 'danger' };
+				default:
+					return { label: 'Cancelled', tone: 'danger' };
+			}
+	}
+}
 
-export function JobCard({ job, onPress, assigneeName }: { job: Job; onPress?: () => void; assigneeName?: string }) {
+export function JobCard({ job, onPress }: { job: Job; onPress?: () => void }) {
 	const c = usePalette();
+	const badge = jobBadge(job);
 	return (
 		<Card onPress={onPress} style={{ gap: 12 }}>
 			<Row gap={12}>
@@ -39,17 +48,17 @@ export function JobCard({ job, onPress, assigneeName }: { job: Job; onPress?: ()
 						{job.id} · {job.customerName}
 					</Text>
 				</View>
-				<Badge label={statusLabel[job.status]} tone={statusTone[job.status]} />
+				<Badge label={badge.label} tone={badge.tone} />
 			</Row>
 			<Row gap={14} style={{ flexWrap: 'wrap' }}>
-				<Meta icon="calendar-outline" text={job.date} />
+				<Meta icon="calendar-outline" text={formatJobDate(job.scheduledDate)} />
 				<Meta icon="time-outline" text={job.timeSlot} />
 			</Row>
 			<Row style={{ justifyContent: 'space-between' }}>
-				<Meta icon="location-outline" text={`${job.address.split(',')[0]} · ${job.distanceKm} km`} />
-				<Text style={{ color: c.text, fontWeight: '800', fontSize: 15 }}>{formatINR(job.status === 'Completed' ? netAmount(job) : job.amount)}</Text>
+				<Meta icon="location-outline" text={job.locality ?? job.locationType} />
+				<Text style={{ color: c.text, fontWeight: '800', fontSize: 15 }}>{formatINR(job.status === 'Completed' ? job.earning : job.amount)}</Text>
 			</Row>
-			{assigneeName ? <Meta icon="person-outline" text={`Assigned to ${assigneeName}`} /> : null}
+			{job.assignedTo ? <Meta icon="person-outline" text={`Assigned to ${job.assignedTo}`} /> : null}
 		</Card>
 	);
 }

@@ -455,7 +455,8 @@ async def send_otp(
             "UPDATE otp_codes SET consumed_at = now() WHERE phone = %s AND purpose = %s AND consumed_at IS NULL",
             (phone, purpose),
         )
-        code = security.numeric_code(settings.otp_length)
+        # dev_otp_code: fixed code for testing (refused in production, see config.py)
+        code = settings.dev_otp_code or security.numeric_code(settings.otp_length)
         await conn.execute(
             """
             INSERT INTO otp_codes (phone, purpose, code_hash, expires_at, ip_address)

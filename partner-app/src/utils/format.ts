@@ -43,3 +43,23 @@ export function slugify(name: string): string {
 export function newServiceId(name: string): string {
 	return `${slugify(name) || 'service'}-${Date.now().toString(36)}`;
 }
+
+/** "2026-12-15" → "Tue, 15 Dec" (local date, no time-zone shift). */
+export function formatJobDate(isoDate: string): string {
+	const [y, m, d] = isoDate.split('-').map(Number);
+	return new Date(y, m - 1, d).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+/** Minutes after midnight a slot label starts at, for sorting ("Express" first). */
+export function slotStartMinutes(label: string): number {
+	const match = /(\d{1,2}):(\d{2})\s*(AM|PM)/i.exec(label);
+	if (!match) return -1;
+	const hour = (Number(match[1]) % 12) + (match[3].toUpperCase() === 'PM' ? 12 : 0);
+	return hour * 60 + Number(match[2]);
+}
+
+/** 754 → "12:34" */
+export function formatCountdown(totalSeconds: number): string {
+	const s = Math.max(0, Math.floor(totalSeconds));
+	return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}

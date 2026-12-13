@@ -1,50 +1,31 @@
-import { useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
-import { partnerApi } from '@/api/client';
-import { Badge, Body, Button, Card, Row, Screen, SectionHeader, StatTile, Subtitle, Title } from '@/components/ui';
-import { COMMISSION_RATE } from '@/data/seed';
+import { Badge, Body, Card, Row, Screen, SectionHeader, StatTile, Subtitle, Title } from '@/components/ui';
 import { summarizeEarnings } from '@/store/selectors';
 import { usePartnerStore } from '@/store/usePartnerStore';
 import { space, usePalette } from '@/theme';
-import { formatDate, formatINR, maskAccount, randomId } from '@/utils/format';
+import { formatDate, formatINR } from '@/utils/format';
 
 export default function Earnings() {
 	const c = usePalette();
 	const jobs = usePartnerStore((s) => s.jobs);
 	const payouts = usePartnerStore((s) => s.payouts);
-	const bank = usePartnerStore((s) => s.profile!.bank);
-	const addPayout = usePartnerStore((s) => s.addPayout);
-	const [withdrawing, setWithdrawing] = useState(false);
+	const commission = usePartnerStore((s) => s.profile?.commissionRate ?? 0.15);
 
 	const e = summarizeEarnings(jobs, payouts);
 	const max = Math.max(1, ...e.last7Days.map((d) => d.amount));
 
-	const withdraw = async () => {
-		setWithdrawing(true);
-		try {
-			const { reference } = await partnerApi.requestPayout(e.withdrawable);
-			addPayout({ id: randomId('po'), amount: e.withdrawable, date: new Date().toISOString(), status: 'Processing', reference });
-			Alert.alert('Payout requested', `${formatINR(e.withdrawable)} will reach ${maskAccount(bank.accountNumber)} within 1 working day.`);
-		} catch (err) {
-			Alert.alert('Payout failed', (err as Error).message);
-		} finally {
-			setWithdrawing(false);
-		}
-	};
-
 	return (
 		<Screen>
 			<Title>Earnings</Title>
-			<Subtitle>Amounts shown after the {Math.round(COMMISSION_RATE * 100)}% Need commission.</Subtitle>
+			<Subtitle>From your completed jobs, after the {Math.round(commission * 100)}% Need commission.</Subtitle>
 
 			<Card style={{ backgroundColor: c.inverseBg, borderColor: 'transparent', gap: space.sm }}>
 				<Text style={{ color: c.inverseText, opacity: 0.7, fontWeight: '700', fontSize: 12, textTransform: 'uppercase' }}>Available to withdraw</Text>
 				<Text style={{ color: c.inverseText, fontSize: 34, fontWeight: '900', letterSpacing: -1 }}>{formatINR(e.withdrawable)}</Text>
 				<Text style={{ color: c.inverseText, opacity: 0.7, fontSize: 12 }}>
-					To {bank.accountHolder} · {maskAccount(bank.accountNumber)}
+					Bank payouts are coming soon. Until then the Need team settles payments with you directly.
 				</Text>
-				<Button title="Withdraw to bank" variant="accent" icon="arrow-up-circle-outline" onPress={withdraw} disabled={e.withdrawable <= 0} loading={withdrawing} style={{ marginTop: space.sm }} />
 			</Card>
 
 			<Row gap={space.md}>

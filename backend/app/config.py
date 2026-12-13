@@ -65,6 +65,10 @@ class Settings(BaseSettings):
 
     # "console" logs the code instead of sending an SMS (development only).
     sms_provider: Literal["console"] = "console"
+    # Testing only: every sign-in code is this value (e.g. "1234") instead of a random
+    # one, so you can sign in on a phone without reading the server log.
+    # Not allowed in production.
+    dev_otp_code: str | None = Field(default=None, pattern=r"^\d{4,8}$")
 
     # Browser origins allowed to call the API with cookies (the customer web app).
     # Env var example (JSON): CORS_ORIGINS=["http://localhost:5173"]
@@ -79,7 +83,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _production_guards(self) -> Settings:
+        if self.dev_otp_code is not None and len(self.dev_otp_code) != self.otp_length:
+            raise ValueError(f"dev_otp_code must have {self.otp_length} digits")
         if self.environment == "production":
+            if self.dev_otp_code is not None:
+                raise ValueError("dev_otp_code cannot be used in production")
             if self.sms_provider == "console":
                 raise ValueError("sms_provider 'console' cannot be used in production")
             if not self.cookie_secure:

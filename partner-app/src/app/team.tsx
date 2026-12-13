@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
 import { Linking, Pressable, View } from 'react-native';
 
-import { Badge, Body, Button, Card, Chip, EmptyState, Field, Label, Row, Screen, Subtitle } from '@/components/ui';
+import { Badge, Body, Button, Card, Chip, EmptyState, Field, Label, Row, Screen, Subtitle, PreviewNotice } from '@/components/ui';
 import { usePartnerStore } from '@/store/usePartnerStore';
 import { space, usePalette } from '@/theme';
 import { SERVICE_CATEGORIES, type ServiceCategory } from '@/types/domain';
@@ -27,11 +27,12 @@ export default function Team() {
 		setAdding(false);
 	};
 
-	const openJobs = (id: string) => jobs.filter((j) => j.assignedTo === id && (j.status === 'Accepted' || j.status === 'InProgress')).length;
+	const openJobs = (name: string) => jobs.filter((j) => j.assignedTo === name && (j.status === 'Accepted' || j.status === 'InProgress')).length;
 
 	return (
 		<Screen edges={['bottom']}>
-			<Subtitle>Assign accepted bookings to your technicians. Inactive members can’t be assigned.</Subtitle>
+			<Subtitle>Pick a team member when you accept a booking. Inactive members can’t be picked.</Subtitle>
+			<PreviewNotice text="Your team list comes from your Need account. Adding or pausing members here is saved on this phone only for now." />
 
 			{team.length === 0 && !adding ? <EmptyState icon="people-outline" title="No team members" message="Add the staff who go out on visits." /> : null}
 
@@ -44,7 +45,7 @@ export default function Team() {
 						<View style={{ flex: 1 }}>
 							<Body bold>{m.name}</Body>
 							<Body muted size={12}>
-								{m.skill} · {openJobs(m.id)} open jobs
+								{m.skill} · {openJobs(m.name)} open jobs
 							</Body>
 						</View>
 						<Pressable onPress={() => Linking.openURL(`tel:+91${m.phone}`)} hitSlop={8} accessibilityLabel={`Call ${m.name}`}>
