@@ -11,96 +11,87 @@
 		Building2,
 		UserCheck,
 		ArrowRight,
-		Sparkles,
-		Wrench,
-		Zap,
-		Wind,
 		LayoutGrid,
+		LoaderCircle,
 		X
 	} from 'lucide-svelte';
-	import { servicesData, type ServiceItem } from '../../../lib/data/services';
-	import { booking } from '../../../lib/state/booking.svelte';
+	import { page } from '$app/state';
+	import { onMount } from 'svelte';
+	import { errorMessage } from '#lib/api/client.ts';
+	import { listLocalities, type Locality } from '#lib/api/me.ts';
+	import { formatPrice, listCategories, listServices, type Category, type ServiceItem } from '#lib/api/catalogue.ts';
+	import { categoryStyle } from '#lib/catalogue-style.ts';
+	import { booking } from '#lib/state/booking.svelte.ts';
 
-	const locations = [
-		'All Kozhikode',
-		'Mavoor Road',
-		'Nadakkavu',
-		'Thondayad Bypass',
-		'Eranhipaalam',
-		'West Hill',
-		'Kallai Road',
-		'Meenchanda',
-		'Kovoor'
-	];
+	let localities = $state<Locality[]>([]);
+	let categories = $state<Category[]>([]);
 
-	const categories = [
-		{ id: 'All', label: 'All Services', icon: LayoutGrid },
-		{ id: 'Cleaning', label: 'Cleaning', icon: Sparkles },
-		{ id: 'Plumbing', label: 'Plumbing', icon: Wrench },
-		{ id: 'Electrical', label: 'Electrician', icon: Zap },
-		{ id: 'AC Repair', label: 'AC Repair', icon: Wind }
-	];
-
-	// Category visual themes for the card headers
-	const categoryTheme: Record<
-		ServiceItem['category'],
-		{ bg: string; iconColor: string; icon: typeof Sparkles }
-	> = {
-		Cleaning: {
-			bg: 'from-emerald-500/15 via-teal-500/10 to-transparent',
-			iconColor: 'text-emerald-600 dark:text-emerald-400',
-			icon: Sparkles
-		},
-		Plumbing: {
-			bg: 'from-blue-500/15 via-cyan-500/10 to-transparent',
-			iconColor: 'text-blue-600 dark:text-blue-400',
-			icon: Wrench
-		},
-		Electrical: {
-			bg: 'from-amber-500/15 via-orange-500/10 to-transparent',
-			iconColor: 'text-amber-600 dark:text-amber-400',
-			icon: Zap
-		},
-		'AC Repair': {
-			bg: 'from-purple-500/15 via-indigo-500/10 to-transparent',
-			iconColor: 'text-purple-600 dark:text-purple-400',
-			icon: Wind
-		}
-	};
-
-	let selectedLocation = $state<string>('All Kozhikode');
-	let selectedCategory = $state<string>('All');
+	let selectedLocality = $state<number | ''>('');
+	let selectedCategory = $state(page.url.searchParams.get('category') ?? 'All');
 	let providerFilter = $state<'All' | 'Agency' | 'Individual'>('All');
 	let searchQuery = $state('');
+	let debouncedQuery = $state('');
 
-	const filteredServices = $derived(
-		servicesData.filter((s) => {
-			const matchesLocation =
-				selectedLocation === 'All Kozhikode' || s.location === selectedLocation;
-			const matchesCategory =
-				selectedCategory === 'All' || s.category === selectedCategory;
-			const matchesProviderType =
-				providerFilter === 'All' || s.providerType === providerFilter;
-			const q = searchQuery.trim().toLowerCase();
-			const matchesSearch =
-				!q ||
-				s.name.toLowerCase().includes(q) ||
-				s.providerName.toLowerCase().includes(q) ||
-				s.category.toLowerCase().includes(q);
+	let services = $state<ServiceItem[]>([]);
+	let total = $state(0);
+	let loading = $state(true);
+	let errorText = $state('');
 
-			return matchesLocation && matchesCategory && matchesProviderType && matchesSearch;
-		})
+	const selectedLocationName = $derived(
+		localities.find((l) => l.id === selectedLocality)?.name ?? 'All Kozhikode'
 	);
 
+	// Wait until typing pauses before searching.
+	$effect(() => {
+		const q = searchQuery;
+		const timer = setTimeout(() => (debouncedQuery = q.trim()), 250);
+		return () => clearTimeout(timer);
+	});
+
+	// Reload whenever a filter changes; ignore answers to older requests.
+	let requestNo = 0;
+	$effect(() => {
+		const query = {
+			category: selectedCategory === 'All' ? undefined : selectedCategory,
+			providerType: providerFilter === 'All' ? undefined : (providerFilter.toLowerCase() as 'agency' | 'individual'),
+			locality: selectedLocality === '' ? undefined : selectedLocality,
+			q: debouncedQuery || undefined,
+			limit: 50
+		};
+		const mine = ++requestNo;
+		loading = true;
+		errorText = '';
+		listServices(query)
+			.then((result) => {
+				if (mine !== requestNo) return;
+				services = result.items;
+				total = result.total;
+			})
+			.catch((e) => {
+				if (mine === requestNo) errorText = errorMessage(e);
+			})
+			.finally(() => {
+				if (mine === requestNo) loading = false;
+			});
+	});
+
+	onMount(async () => {
+		try {
+			[localities, categories] = await Promise.all([listLocalities(), listCategories()]);
+		} catch (e) {
+			errorText = errorMessage(e);
+		}
+	});
+
 	const hasActiveFilters = $derived(
-		selectedLocation !== 'All Kozhikode' ||
+		selectedLocality !== '' ||
 			selectedCategory !== 'All' ||
 			providerFilter !== 'All' ||
 			searchQuery.trim().length > 0
 	);
 
 	function resetFilters() {
-		selectedLocation = 'All Kozhikode';
+		selectedLocality = '';
 		selectedCategory = 'All';
 		providerFilter = 'All';
 		searchQuery = '';
@@ -119,7 +110,7 @@
 			<h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight">Services</h1>
 			<p class="text-sm sm:text-base text-neutral-500 dark:text-neutral-400 mt-1.5">
 				Verified agencies & professionals in
-				<span class="font-bold text-neutral-900 dark:text-white">{selectedLocation}</span>
+				<span class="font-bold text-neutral-900 dark:text-white">{selectedLocationName}</span>
 			</p>
 		</div>
 
@@ -131,13 +122,14 @@
 			>
 				<MapPin size={17} class="text-amber-500 shrink-0" />
 				<select
-					bind:value={selectedLocation}
+					bind:value={selectedLocality}
 					aria-label="Select service location"
 					class="w-full bg-transparent text-sm font-bold focus:outline-none cursor-pointer appearance-none"
 				>
-					{#each locations as loc}
-						<option value={loc} class="bg-white dark:bg-neutral-900 text-black dark:text-white">
-							{loc}
+					<option value="" class="bg-white dark:bg-neutral-900 text-black dark:text-white">All Kozhikode</option>
+					{#each localities as loc}
+						<option value={loc.id} class="bg-white dark:bg-neutral-900 text-black dark:text-white">
+							{loc.name}
 						</option>
 					{/each}
 				</select>
@@ -174,11 +166,11 @@
 	>
 		<!-- Category Pills -->
 		<div class="flex flex-wrap items-center gap-2">
-			{#each categories as cat}
-				{@const Icon = cat.icon}
-				{@const isActive = selectedCategory === cat.id}
+			{#each [{ code: 'All', label: 'All Services', Icon: LayoutGrid }, ...categories.map((c) => ({ code: c.code, label: categoryStyle(c.code).label, Icon: categoryStyle(c.code).icon }))] as cat (cat.code)}
+				{@const Icon = cat.Icon}
+				{@const isActive = selectedCategory === cat.code}
 				<button
-					onclick={() => (selectedCategory = cat.id)}
+					onclick={() => (selectedCategory = cat.code)}
 					class="px-4 py-2 rounded-full text-xs sm:text-sm font-bold flex items-center gap-2 transition-all cursor-pointer {isActive
 						? 'bg-black text-white dark:bg-white dark:text-black shadow-md'
 						: 'bg-black/[0.04] dark:bg-white/[0.06] text-neutral-600 dark:text-neutral-300 hover:bg-black/10 dark:hover:bg-white/10'}"
@@ -224,17 +216,27 @@
 	<!-- 3. RESULTS COUNT -->
 	<div class="flex items-center justify-between px-1">
 		<span class="text-sm font-semibold text-neutral-500 dark:text-neutral-400">
-			Showing <strong class="text-neutral-900 dark:text-white">{filteredServices.length}</strong>
-			{filteredServices.length === 1 ? 'service' : 'services'}
+			{#if loading}
+				<span class="inline-flex items-center gap-2"><LoaderCircle size={14} class="animate-spin" /> Loading services…</span>
+			{:else}
+				Showing <strong class="text-neutral-900 dark:text-white">{total}</strong>
+				{total === 1 ? 'service' : 'services'}
+			{/if}
 		</span>
 	</div>
 
+	{#if errorText}
+		<p role="alert" class="px-5 py-3 rounded-2xl bg-red-500/10 border border-red-500/20 text-sm font-semibold text-red-600 dark:text-red-400">
+			{errorText}
+		</p>
+	{/if}
+
 	<!-- 4. SPACIOUS 3-COLUMN SERVICE CATALOG GRID -->
-	{#if filteredServices.length === 0}
+	{#if !loading && !errorText && services.length === 0}
 		<div
 			class="rounded-[2rem] p-16 text-center backdrop-blur-2xl bg-white/75 dark:bg-neutral-900/60 border border-white/60 dark:border-white/10 space-y-3"
 		>
-			<p class="text-xl font-extrabold">No services found in {selectedLocation}</p>
+			<p class="text-xl font-extrabold">No services found in {selectedLocationName}</p>
 			<p class="text-sm text-neutral-500 dark:text-neutral-400">
 				Try switching location to "All Kozhikode" or clearing your search.
 			</p>
@@ -246,9 +248,9 @@
 			</button>
 		</div>
 	{:else}
-		<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-			{#each filteredServices as service (service.id)}
-				{@const theme = categoryTheme[service.category]}
+		<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 transition-opacity {loading ? 'opacity-50' : ''}">
+			{#each services as service (service.id)}
+				{@const theme = categoryStyle(service.categoryCode)}
 				{@const CatIcon = theme.icon}
 
 				<div
@@ -287,7 +289,7 @@
 									<CatIcon size={20} strokeWidth={2.2} />
 								</div>
 								<span class="text-[11px] font-bold text-neutral-600 dark:text-neutral-300">
-									{service.tag}
+									{service.tag ?? ''}
 								</span>
 							</div>
 						</div>
@@ -323,7 +325,7 @@
 							<span class="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block">
 								Fixed Price
 							</span>
-							<span class="text-2xl font-black tracking-tight">₹{service.price}</span>
+							<span class="text-2xl font-black tracking-tight">{formatPrice(service.price)}</span>
 						</div>
 
 						<button

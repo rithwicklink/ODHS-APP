@@ -13,6 +13,7 @@ Usage (from the backend/ folder)
 
     python db/migrate.py                 # apply pending migrations
     python db/migrate.py --seed          # ... and the reference seed data
+    python db/migrate.py --demo          # ... and demo partners/services (development only)
     python db/migrate.py --dry-run       # list what would run, change nothing
     python db/migrate.py status          # show applied / pending / changed files
     python db/migrate.py test            # run db/tests/*.sql (they roll back)
@@ -48,6 +49,7 @@ except ImportError:  # pragma: no cover - friendly message for a missing depende
 DB_DIR = Path(__file__).resolve().parent
 MIGRATIONS_DIR = DB_DIR / "migrations"
 SEED_DIR = DB_DIR / "seed"
+DEMO_DIR = DB_DIR / "demo"   # sample partners/services for development only
 TESTS_DIR = DB_DIR / "tests"
 
 FILE_PATTERN = re.compile(r"^(\d{3})_[a-z0-9_]+\.sql$")
@@ -244,17 +246,29 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--database-url", default=os.environ.get("DATABASE_URL"),
                         help="PostgreSQL connection URL (default: $DATABASE_URL)")
     parser.add_argument("--seed", action="store_true", help="also apply db/seed/*.sql after the migrations")
+    parser.add_argument("--demo", action="store_true",
+                        help="also apply db/demo/*.sql (sample catalogue for development; implies --seed)")
     parser.add_argument("--dry-run", action="store_true", help="show what would be applied without changing anything")
     args = parser.parse_args(argv)
 
     if not args.database_url:
         parser.error("set DATABASE_URL or pass --database-url")
 
+    if args.demo and os.environ.get("ENVIRONMENT", "").lower() == "production":
+        parser.error("--demo loads sample data and cannot be used when ENVIRONMENT=production")
+
     files = discover(MIGRATIONS_DIR)
-    if args.seed or args.command == "status":
+    if args.seed or args.demo or args.command == "status":
         files += discover(SEED_DIR)
+    demo_files = discover(DEMO_DIR)
 
     with connect(args.database_url) as conn:
+        # Demo files are part of the run only when asked for, or (for status) once applied.
+        if args.demo:
+            files += demo_files
+        elif args.command == "status":
+            applied = applied_checksums(conn)
+            files += [f for f in demo_files if f.key in applied]
         if args.command == "status":
             return cmd_status(conn, files)
         if args.command == "test":

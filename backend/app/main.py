@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.auth.google import GoogleOAuthClient
 from app.auth.router import router as auth_router
 from app.auth.sms import SmsSender, build_sms_sender
+from app.catalogue.router import router as catalogue_router
 from app.config import API_PREFIX, Settings
 from app.db import open_pool
 from app.errors import register_error_handlers
@@ -67,4 +68,5 @@ def create_app(
     app.include_router(auth_router, prefix=API_PREFIX)
     app.include_router(me_router, prefix=API_PREFIX)
     app.include_router(cities_router, prefix=API_PREFIX)
+    app.include_router(catalogue_router, prefix=API_PREFIX)
     return app

@@ -1,70 +1,96 @@
 <!-- src/routes/(app)/dashboard/+page.svelte -->
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { onMount } from 'svelte';
 	import { fade, fly, scale } from 'svelte/transition';
 	import {
-		Sparkles, Wrench, Zap, Wind, Heart, Star, MapPin,
-		CheckCircle2, ArrowRight, ShieldCheck, Building2, UserCheck, Flame, Clock, Award
+		Heart, Star, MapPin, CheckCircle2, ArrowRight, ShieldCheck, Building2, UserCheck,
+		Flame, Clock, Award, LoaderCircle
 	} from 'lucide-svelte';
-	import { servicesData } from '../../../lib/data/services';
-	import { booking } from '../../../lib/state/booking.svelte';
+	import { errorMessage } from '#lib/api/client.ts';
+	import { formatPrice, listCategories, listServices, type Category, type ServiceItem } from '#lib/api/catalogue.ts';
+	import { categoryStyle } from '#lib/catalogue-style.ts';
+	import { booking } from '#lib/state/booking.svelte.ts';
 
-	const serviceSummaries = [
-		{ id: 'Cleaning', name: 'Home & Car Cleaning', icon: Sparkles, count: '28+ Pros & Agencies', desc: 'Deep house cleaning, sofa wash & mobile car detailing', color: 'from-emerald-500/20 to-teal-500/10 text-emerald-500' },
-		{ id: 'Plumbing', name: 'Plumbing Solutions', icon: Wrench, count: '42+ Verified Pros', desc: 'Pipe leaks, bathroom fittings, water tank & motor repair', color: 'from-blue-500/20 to-cyan-500/10 text-blue-500' },
-		{ id: 'Electrical', name: 'Electrical Works', icon: Zap, count: '35+ Licensed Pros', desc: 'Wiring, inverter setup, switchboard & fan installations', color: 'from-amber-500/20 to-orange-500/10 text-amber-500' },
-		{ id: 'AC Repair', name: 'AC & Appliances', icon: Wind, count: '19+ Specialists', desc: 'Split AC servicing, gas refilling & washing machine fixes', color: 'from-purple-500/20 to-indigo-500/10 text-purple-500' }
-	];
+	// Short blurbs per category code; categories without one show a generic line.
+	const CATEGORY_BLURBS: Record<string, string> = {
+		cleaning: 'Deep house cleaning, sofa wash & mobile car detailing',
+		plumbing: 'Pipe leaks, bathroom fittings, water tank & motor repair',
+		electrical: 'Wiring, inverter setup, switchboard & fan installations',
+		ac_repair: 'Split AC servicing, gas refilling & washing machine fixes'
+	};
+	const CATEGORY_TINTS: Record<string, string> = {
+		cleaning: 'from-emerald-500/20 to-teal-500/10 text-emerald-500',
+		plumbing: 'from-blue-500/20 to-cyan-500/10 text-blue-500',
+		electrical: 'from-amber-500/20 to-orange-500/10 text-amber-500',
+		ac_repair: 'from-purple-500/20 to-indigo-500/10 text-purple-500'
+	};
 
-	const mostUsedProviders = [
-		{ id: 'p1', serviceId: 'full-home-deep-clean', name: 'Malabar Deep Cleaners', type: 'Agency', category: 'Cleaning', rating: 4.9, bookings: '1.4k+ bookings', location: 'Mavoor Road', price: '₹2499', tag: 'Most Booked' },
-		{ id: 'p2', serviceId: 'switchboard-repair', name: 'Rajan K. (Master Electrician)', type: 'Individual', category: 'Electrical', rating: 4.8, bookings: '920+ jobs', location: 'Nadakkavu', price: '₹199', tag: 'Fast 30m Arrival' },
-		{ id: 'p3', serviceId: 'ac-foam-wash', name: 'Calicut CoolTech AC Care', type: 'Agency', category: 'AC Repair', rating: 4.9, bookings: '1.1k+ bookings', location: 'Thondayad Bypass', price: '₹599', tag: 'Summer Top Pick' },
-		{ id: 'p4', serviceId: 'pipe-leak-fix', name: 'Shaji Plumbing Works', type: 'Individual', category: 'Plumbing', rating: 4.7, bookings: '850+ jobs', location: 'Eranhipaalam', price: '₹249', tag: 'Emergency Pro' },
-		{ id: 'p5', serviceId: 'car-interior-spa', name: 'Zamorin Car & Sofa Spa', type: 'Agency', category: 'Cleaning', rating: 4.8, bookings: '640+ bookings', location: 'West Hill', price: '₹699', tag: 'Eco Products' },
-		{ id: 'p6', serviceId: 'water-tank-clean', name: 'AquaFlow Plumbing Syndicate', type: 'Agency', category: 'Plumbing', rating: 4.9, bookings: '1.2k+ jobs', location: 'Meenchanda', price: '₹799', tag: 'Top Rated' },
-		{ id: 'p7', serviceId: 'inverter-install', name: 'ElectroFix Malabar Solutions', type: 'Agency', category: 'Electrical', rating: 4.8, bookings: '780+ bookings', location: 'Kallai Road', price: '₹499', tag: 'KSEB Certified' },
-		{ id: 'p8', serviceId: 'ac-gas-refill', name: 'BreezeCare AC & Fridge Pros', type: 'Individual', category: 'AC Repair', rating: 4.7, bookings: '530+ jobs', location: 'Kovoor', price: '₹1899', tag: 'Same Day Fix' }
-	];
-
-	const famousAgencies = [
-		{ id: 'a1', serviceId: 'full-home-deep-clean', name: 'Malabar Deep Cleaners', specialty: 'Full Home Deep Cleaning & Post-Construction Wash', rating: 4.9, reviews: 512, staffCount: '45+ Trained Staff', location: 'Mavoor Road, Kozhikode', badge: 'Platinum Agency' },
-		{ id: 'a2', serviceId: 'inverter-install', name: 'ElectroFix Malabar Solutions', specialty: 'Complete Residential Wiring, Inverter & Solar Support', rating: 4.8, reviews: 389, staffCount: '25+ KSEB Certified Pros', location: 'Kallai Road, Kozhikode', badge: 'Top Electrical Agency' },
-		{ id: 'a3', serviceId: 'water-tank-clean', name: 'AquaFlow Plumbing Syndicate', specialty: 'Leak Detection, Overhead Tank Wash & Luxury Fittings', rating: 4.9, reviews: 420, staffCount: '30+ Technicians', location: 'Meenchanda, Kozhikode', badge: 'Most Trusted' }
-	];
+	let categories = $state<Category[]>([]);
+	let mostUsed = $state<ServiceItem[]>([]);
+	let agencies = $state<ServiceItem[]>([]);
+	let loadingMostUsed = $state(true);
+	let errorText = $state('');
 
 	let selectedCategory = $state('All');
 	let showFavouritesOnly = $state(false);
-	let favouriteIds = $state<string[]>(['p1']);
+	// Saved on this device only for now (service ids).
+	let favouriteIds = $state<string[]>([]);
+	// Every service seen on this page, so favourites stay listed when a filter hides them.
+	let known = $state<Record<string, ServiceItem>>({});
 
-	function toggleFavourite(id: string) {
-		if (favouriteIds.includes(id)) {
-			favouriteIds = favouriteIds.filter((favId) => favId !== id);
-		} else {
-			favouriteIds = [...favouriteIds, id];
-		}
+	function remember(items: ServiceItem[]) {
+		for (const item of items) known[item.id] = item;
 	}
 
-	function handleInstantBook(serviceId: string) {
-		const matched = servicesData.find((s) => s.id === serviceId);
-		if (matched) {
-			booking.selectService(matched);
+	onMount(async () => {
+		try {
+			const [cats, top] = await Promise.all([
+				listCategories(),
+				listServices({ providerType: 'agency', sort: 'rating', limit: 3 })
+			]);
+			categories = cats;
+			agencies = top.items;
+			remember(top.items);
+		} catch (e) {
+			errorText = errorMessage(e);
 		}
-		goto(`/slot-select?service=${serviceId}`);
+	});
+
+	// Most booked services, reloaded when the category filter changes.
+	let requestNo = 0;
+	$effect(() => {
+		const category = selectedCategory === 'All' ? undefined : selectedCategory;
+		const mine = ++requestNo;
+		loadingMostUsed = true;
+		listServices({ category, sort: 'popular', limit: 8 })
+			.then((page) => {
+				if (mine !== requestNo) return;
+				mostUsed = page.items;
+				remember(page.items);
+			})
+			.catch((e) => {
+				if (mine === requestNo) errorText = errorMessage(e);
+			})
+			.finally(() => {
+				if (mine === requestNo) loadingMostUsed = false;
+			});
+	});
+
+	function toggleFavourite(id: string) {
+		favouriteIds = favouriteIds.includes(id) ? favouriteIds.filter((f) => f !== id) : [...favouriteIds, id];
+	}
+
+	function handleInstantBook(service: ServiceItem) {
+		booking.selectService(service);
+		goto(`/slot-select?service=${service.id}`);
 	}
 
 	const filteredProviders = $derived(
-		mostUsedProviders.filter((item) => {
-			const matchesCategory = selectedCategory === 'All' || item.category === selectedCategory;
-			const matchesFav = !showFavouritesOnly || favouriteIds.includes(item.id);
-			return matchesCategory && matchesFav;
-		})
+		showFavouritesOnly ? mostUsed.filter((s) => favouriteIds.includes(s.id)) : mostUsed
 	);
 
-	const allFavourites = $derived([
-		...mostUsedProviders.filter((p) => favouriteIds.includes(p.id)),
-		...famousAgencies.filter((a) => favouriteIds.includes(a.id))
-	]);
+	const allFavourites = $derived(favouriteIds.map((id) => known[id]).filter((s): s is ServiceItem => !!s));
 </script>
 
 <div class="space-y-12 w-full">
@@ -156,7 +182,7 @@
 						</div>
 						<div class="flex items-center gap-2">
 							<button
-								onclick={() => handleInstantBook(fav.serviceId)}
+								onclick={() => handleInstantBook(fav)}
 								class="px-3.5 py-2 rounded-xl bg-black dark:bg-white text-white dark:text-black text-xs font-bold hover:scale-105 transition-transform cursor-pointer"
 							>
 								Book Now
@@ -189,23 +215,29 @@
 			{/if}
 		</div>
 
+		{#if errorText}
+			<p role="alert" class="px-5 py-3 rounded-2xl bg-red-500/10 border border-red-500/20 text-sm font-semibold text-red-600 dark:text-red-400">
+				{errorText}
+			</p>
+		{/if}
+
 		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-			{#each serviceSummaries as service}
-				{@const Icon = service.icon}
-				{@const isSelected = selectedCategory === service.id}
+			{#each categories as cat (cat.code)}
+				{@const Icon = categoryStyle(cat.code).icon}
+				{@const isSelected = selectedCategory === cat.code}
 				<button
-					onclick={() => (selectedCategory = isSelected ? 'All' : service.id)}
+					onclick={() => (selectedCategory = isSelected ? 'All' : cat.code)}
 					class="text-left group p-7 rounded-3xl backdrop-blur-2xl transition-all duration-300 border cursor-pointer {isSelected ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white scale-[1.01] shadow-xl' : 'bg-white/75 dark:bg-neutral-900/60 border-white/60 dark:border-white/10 hover:-translate-y-1 hover:shadow-lg'}"
 				>
-					<div class="w-12 h-12 rounded-2xl bg-gradient-to-br {service.color} flex items-center justify-center mb-6">
+					<div class="w-12 h-12 rounded-2xl bg-gradient-to-br {CATEGORY_TINTS[cat.code] ?? 'from-neutral-500/20 to-neutral-500/10 text-neutral-500'} flex items-center justify-center mb-6">
 						<Icon size={24} strokeWidth={2.5} />
 					</div>
-					<h3 class="font-extrabold text-xl mb-2">{service.name}</h3>
+					<h3 class="font-extrabold text-xl mb-2">{cat.name}</h3>
 					<p class="text-sm {isSelected ? 'text-neutral-300 dark:text-neutral-700' : 'text-neutral-500 dark:text-neutral-400'} mb-5 leading-relaxed">
-						{service.desc}
+						{CATEGORY_BLURBS[cat.code] ?? `Verified ${cat.name.toLowerCase()} professionals near you`}
 					</p>
 					<span class="inline-block text-xs font-extrabold uppercase tracking-wider px-3.5 py-1.5 rounded-full {isSelected ? 'bg-white/20 text-white dark:bg-black/10 dark:text-black' : 'bg-black/5 dark:bg-white/5'}">
-						{service.count}
+						{cat.serviceCount} {cat.serviceCount === 1 ? 'service' : 'services'}
 					</span>
 				</button>
 			{/each}
@@ -224,18 +256,26 @@
 			</div>
 
 			<div class="flex flex-wrap gap-2">
-				{#each ['All', 'Cleaning', 'Plumbing', 'Electrical', 'AC Repair'] as cat}
+				{#each [{ code: 'All', label: 'All' }, ...categories.map((c) => ({ code: c.code, label: categoryStyle(c.code).label }))] as cat (cat.code)}
 					<button
-						onclick={() => (selectedCategory = cat)}
-						class="px-5 py-2.5 rounded-full text-xs font-bold transition-all cursor-pointer {selectedCategory === cat ? 'bg-black text-white dark:bg-white dark:text-black shadow-sm' : 'bg-white/70 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-400 hover:border-neutral-400'}"
+						onclick={() => (selectedCategory = cat.code)}
+						class="px-5 py-2.5 rounded-full text-xs font-bold transition-all cursor-pointer {selectedCategory === cat.code ? 'bg-black text-white dark:bg-white dark:text-black shadow-sm' : 'bg-white/70 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-400 hover:border-neutral-400'}"
 					>
-						{cat}
+						{cat.label}
 					</button>
 				{/each}
 			</div>
 		</div>
 
-		<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-6">
+		{#if loadingMostUsed && mostUsed.length === 0}
+			<p class="text-sm font-semibold text-neutral-500 inline-flex items-center gap-2"><LoaderCircle size={14} class="animate-spin" /> Loading services…</p>
+		{:else if filteredProviders.length === 0}
+			<p class="text-sm font-semibold text-neutral-500">
+				{showFavouritesOnly ? 'None of your favourites are in this list yet.' : 'No services in this category yet.'}
+			</p>
+		{/if}
+
+		<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-6 transition-opacity {loadingMostUsed ? 'opacity-50' : ''}">
 			{#each filteredProviders as pro (pro.id)}
 				{@const isFav = favouriteIds.includes(pro.id)}
 				<div in:fade={{ duration: 250 }} class="group rounded-3xl p-6 backdrop-blur-2xl bg-white/80 dark:bg-neutral-900/60 border border-white/60 dark:border-white/10 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between">
@@ -243,15 +283,17 @@
 						<div class="flex items-center justify-between gap-2 mb-4">
 							<div class="flex items-center gap-2">
 								<span class="px-3 py-1 rounded-full text-[11px] font-extrabold bg-black/5 dark:bg-white/10 flex items-center gap-1">
-									{#if pro.type === 'Agency'}
+									{#if pro.providerType === 'Agency'}
 										<Building2 size={12} /> Agency
 									{:else}
 										<UserCheck size={12} /> Individual Pro
 									{/if}
 								</span>
-								<span class="px-3 py-1 rounded-full text-[11px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400">
-									{pro.tag}
-								</span>
+								{#if pro.tag}
+									<span class="px-3 py-1 rounded-full text-[11px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400">
+										{pro.tag}
+									</span>
+								{/if}
 							</div>
 
 							<button
@@ -263,7 +305,10 @@
 							</button>
 						</div>
 
-						<h3 class="font-extrabold text-lg mb-1">{pro.name}</h3>
+						<a href="/services/{pro.id}" class="block hover:text-amber-600 dark:hover:text-amber-400 transition-colors">
+							<h3 class="font-extrabold text-lg mb-0.5">{pro.name}</h3>
+						</a>
+						<p class="text-sm font-semibold text-neutral-700 dark:text-neutral-300 mb-1">{pro.providerName}</p>
 						<p class="text-xs font-semibold text-neutral-500 dark:text-neutral-400 flex items-center gap-1.5 mb-4">
 							<MapPin size={13} /> {pro.location}, Kozhikode • <span class="text-neutral-900 dark:text-white font-bold">{pro.category}</span>
 						</p>
@@ -273,18 +318,20 @@
 								<Star size={15} class="fill-amber-500" /> {pro.rating}
 							</div>
 							<span class="text-neutral-300 dark:text-neutral-700">|</span>
-							<span class="text-xs font-bold text-neutral-600 dark:text-neutral-300">{pro.bookings}</span>
+							<span class="text-xs font-bold text-neutral-600 dark:text-neutral-300">{pro.reviews.toLocaleString('en-IN')} reviews</span>
+								<span class="text-neutral-300 dark:text-neutral-700">|</span>
+								<span class="text-xs font-bold text-neutral-600 dark:text-neutral-300 flex items-center gap-1"><Clock size={12} /> {pro.duration}</span>
 						</div>
 					</div>
 
 					<div class="flex items-center justify-between pt-3 border-t border-neutral-200/50 dark:border-neutral-800/60">
 						<div>
 							<span class="text-[10px] uppercase font-bold text-neutral-400 block">Starts from</span>
-							<span class="text-xl font-black">{pro.price}</span>
+							<span class="text-xl font-black">{formatPrice(pro.price)}</span>
 						</div>
 
 						<button
-							onclick={() => handleInstantBook(pro.serviceId)}
+							onclick={() => handleInstantBook(pro)}
 							class="px-5 py-2.5 rounded-full bg-black dark:bg-white text-white dark:text-black text-xs font-extrabold hover:scale-105 active:scale-95 transition-all flex items-center gap-1.5 shadow-md cursor-pointer"
 						>
 							Book Now <ArrowRight size={14} strokeWidth={3} />
@@ -306,13 +353,13 @@
 		</div>
 
 		<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-			{#each famousAgencies as agency (agency.id)}
+			{#each agencies as agency (agency.id)}
 				{@const isFav = favouriteIds.includes(agency.id)}
 				<div class="rounded-[2rem] p-7 backdrop-blur-3xl bg-gradient-to-b from-white/90 to-white/60 dark:from-neutral-900/80 dark:to-neutral-900/40 border border-white/60 dark:border-white/10 shadow-md flex flex-col justify-between">
 					<div>
 						<div class="flex items-center justify-between mb-4">
 							<span class="px-3.5 py-1 rounded-full text-xs font-extrabold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 flex items-center gap-1.5">
-								<CheckCircle2 size={13} /> {agency.badge}
+								<CheckCircle2 size={13} /> {agency.tag ?? 'Verified Agency'}
 							</span>
 
 							<button
@@ -324,19 +371,20 @@
 							</button>
 						</div>
 
-						<h3 class="text-xl font-black tracking-tight mb-2">{agency.name}</h3>
-						<p class="text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed mb-6">
-							{agency.specialty}
+						<h3 class="text-xl font-black tracking-tight mb-1">{agency.providerName}</h3>
+						<a href="/services/{agency.id}" class="block text-sm font-bold text-amber-600 dark:text-amber-400 hover:underline mb-2">{agency.name}</a>
+						<p class="text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed mb-6 line-clamp-3">
+							{agency.description}
 						</p>
 
 						<div class="space-y-2.5 text-xs font-semibold text-neutral-500 dark:text-neutral-400 mb-6">
 							<div class="flex items-center justify-between py-2 border-b border-black/5 dark:border-white/5">
-								<span>Team Strength</span>
-								<span class="text-neutral-900 dark:text-white font-bold">{agency.staffCount}</span>
+								<span>Starts from</span>
+								<span class="text-neutral-900 dark:text-white font-bold">{formatPrice(agency.price)} • {agency.duration}</span>
 							</div>
 							<div class="flex items-center justify-between py-2 border-b border-black/5 dark:border-white/5">
 								<span>Headquarters</span>
-								<span class="text-neutral-900 dark:text-white font-bold">{agency.location}</span>
+								<span class="text-neutral-900 dark:text-white font-bold">{agency.location}, Kozhikode</span>
 							</div>
 							<div class="flex items-center justify-between py-2">
 								<span>Customer Rating</span>
@@ -348,7 +396,7 @@
 					</div>
 
 					<button
-						onclick={() => handleInstantBook(agency.serviceId)}
+						onclick={() => handleInstantBook(agency)}
 						class="w-full py-4 rounded-2xl bg-black dark:bg-white text-white dark:text-black font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-95 transition-all cursor-pointer"
 					>
 						Book Agency Now <ArrowRight size={15} />

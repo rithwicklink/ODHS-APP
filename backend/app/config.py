@@ -24,6 +24,9 @@ class ClientApp(StrEnum):
 # the response body, so page scripts can never read it.
 WEB_APPS = frozenset({ClientApp.customer_web, ClientApp.admin_web})
 
+# City used when a request doesn't name one (the only live city for now).
+DEFAULT_CITY = "kozhikode"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")

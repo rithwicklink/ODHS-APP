@@ -10,8 +10,8 @@ npm install
 npm run dev
 ```
 
-Sign-in talks to the real API in [`../backend`](../backend/README.md); everything else
-(services, bookings, sales) is still in-memory mocks.
+Sign-in, the profile and the services catalogue use the real API in
+[`../backend`](../backend/README.md). Bookings and sales are still in-memory mocks.
 
 ## Sign-in and the API
 
@@ -40,6 +40,24 @@ How it works:
   (`sendPhoneCode` / `verifyPhone` in `src/lib/api/me.ts`).
 - **My Profile** (`/profile`, person icon in the top bar): edit name, gender, mobile
   number and saved addresses (add, edit, set default, delete).
+
+## Services catalogue
+
+Services, categories and time slots come from the public catalogue endpoints (no sign-in
+needed). For sample services on your machine, load the dev-only demo data once:
+`python db/migrate.py up --demo` (in `backend/`).
+
+- **Services** (`/services`): filter by category, agency/person, locality and search.
+- **Service page** (`/services/<slug>`): description, what's included, the provider and
+  a **Book now** button.
+- **Home** (`/dashboard`): category counts, most-booked services and top agencies.
+- **Slot selection** (`/slot-select?service=<slug>`): the next 6 days and that day's time
+  slots; slots that have passed (and Express on later days) can't be picked.
+- **Confirm** keeps the booking in memory for now; opening it without a chosen service
+  goes back to `/services`.
+
+Code: `src/lib/api/catalogue.ts` (calls and types), `src/lib/catalogue-style.ts` (icon and
+colour per category).
 
 Code: `src/lib/api/` (HTTP client, auth, profile/address calls), `src/lib/state/session.svelte.ts`
 (who is signed in), `src/routes/auth/callback/` (Google return page),

@@ -17,6 +17,7 @@ pip install -r db/requirements.txt
 export DATABASE_URL=postgresql://postgres:password@localhost:5432/need
 
 python db/migrate.py --seed      # apply migrations + reference data
+python db/migrate.py --demo      # ... + demo partners/services (development only)
 python db/migrate.py status      # applied / pending / changed files
 python db/migrate.py --dry-run   # show what would run
 python db/migrate.py test        # run db/tests/*.sql (rolls back)
