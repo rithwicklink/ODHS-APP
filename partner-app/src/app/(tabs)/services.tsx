@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 
-import { Badge, Body, Button, Card, CategoryIcon, EmptyState, Row, Screen, Subtitle, Title } from '@/components/ui';
+import { Badge, Body, Button, Card, CategoryIcon, EmptyState, PreviewNotice, Row, Screen, Subtitle, Title } from '@/components/ui';
 import { usePartnerStore } from '@/store/usePartnerStore';
 import { space, usePalette } from '@/theme';
 import { formatINR } from '@/utils/format';
@@ -19,6 +19,7 @@ export default function Services() {
 				<Button title="Add" icon="add" variant="accent" onPress={() => router.push('/service/edit')} style={{ minHeight: 40, paddingHorizontal: 16 }} />
 			</Row>
 			<Subtitle>Active services are listed in the Need customer app under your business name.</Subtitle>
+			<PreviewNotice text="These are your services from your Need account. Adding, editing or pausing them here is saved on this phone only for now." />
 
 			{services.length === 0 ? (
 				<EmptyState icon="construct-outline" title="No services yet" message="Add the services you offer with your price, duration and what's included." action="Add a service" onAction={() => router.push('/service/edit')} />

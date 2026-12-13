@@ -1,11 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Tabs } from 'expo-router';
+import { Slot, Tabs } from 'expo-router';
 import type { ColorValue } from 'react-native';
 
 import { JobOfferModal } from '@/components/JobOfferModal';
 import type { IconName } from '@/components/ui';
 import { useJobPings } from '@/hooks/useJobPings';
-import { upcomingJobs } from '@/store/selectors';
 import { usePartnerStore } from '@/store/usePartnerStore';
 import { usePalette } from '@/theme';
 
@@ -15,8 +14,17 @@ const icon = (name: IconName) =>
 	};
 
 export default function TabsLayout() {
+	// Not verified (no business yet, or under review): no tabs; Home shows AccountStatus instead.
+	// (A layout must always render a navigator or <Slot />, or Expo Router loops.)
+	const verified = usePartnerStore((s) => s.account === 'partner' && s.profile?.verificationStatus === 'verified');
+	return verified ? <Workspace /> : <Slot />;
+}
+
+function Workspace() {
 	const c = usePalette();
-	const upcoming = usePartnerStore((s) => upcomingJobs(s.jobs).length);
+	// badge: new requests waiting for an answer, else upcoming visits
+	const newCount = usePartnerStore((s) => s.jobs.filter((j) => j.status === 'Offered').length);
+	const upcoming = usePartnerStore((s) => s.jobs.filter((j) => j.status === 'Accepted' || j.status === 'InProgress').length);
 	useJobPings();
 
 	return (
@@ -31,7 +39,7 @@ export default function TabsLayout() {
 				}}
 			>
 				<Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: icon('home-outline') }} />
-				<Tabs.Screen name="jobs" options={{ title: 'Jobs', tabBarIcon: icon('briefcase-outline'), tabBarBadge: upcoming || undefined }} />
+				<Tabs.Screen name="jobs" options={{ title: 'Jobs', tabBarIcon: icon('briefcase-outline'), tabBarBadge: newCount || upcoming || undefined }} />
 				<Tabs.Screen name="services" options={{ title: 'Services', tabBarIcon: icon('construct-outline') }} />
 				<Tabs.Screen name="earnings" options={{ title: 'Earnings', tabBarIcon: icon('wallet-outline') }} />
 				<Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: icon('person-circle-outline') }} />

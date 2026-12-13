@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, Chip, Field, Label, Screen } from '@/components/ui';
+import { Button, Chip, Field, Label, PreviewNotice, Screen } from '@/components/ui';
 import { KOZHIKODE_AREAS } from '@/data/seed';
 import { usePartnerStore } from '@/store/usePartnerStore';
 import { space } from '@/theme';
@@ -42,6 +42,7 @@ export default function ProfileEdit() {
 
 	return (
 		<Screen edges={['bottom']} footer={<Button title="Save" variant="accent" icon="checkmark" onPress={save} disabled={!valid} />}>
+			<PreviewNotice />
 			<Field label={isAgency ? 'Agency name' : 'Display name'} icon="storefront-outline" value={businessName} onChangeText={setBusinessName} />
 			<Field label="Owner name" icon="person-outline" value={ownerName} onChangeText={setOwnerName} />
 			<Field label="Email" icon="mail-outline" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" error={email && !isValidEmail(email) ? 'Enter a valid email' : undefined} />

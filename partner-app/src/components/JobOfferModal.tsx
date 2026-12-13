@@ -4,52 +4,90 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Modal, Text, View } from 'react-native';
 
-import { Badge, Button, CategoryIcon, InfoRow, Row } from '@/components/ui';
-import { netAmount } from '@/store/selectors';
-import { usePartnerStore } from '@/store/usePartnerStore';
+import { acceptJob, DECLINE_REASONS, declineJob } from '@/api/jobActions';
+import { Badge, Body, Button, CategoryIcon, Chip, InfoRow, Label, Row } from '@/components/ui';
+import { openOffers, usePartnerStore } from '@/store/usePartnerStore';
 import { radius, space, usePalette } from '@/theme';
-import { formatINR } from '@/utils/format';
+import type { Job } from '@/types/domain';
+import { formatCountdown, formatINR, formatJobDate, formatTime } from '@/utils/format';
 
-/** Full-screen "new job" ping with a countdown, shown above every tab. */
+/**
+ * Full-screen "new job request" popup, shown above every tab while a booking is
+ * waiting for this partner. Counts down to the real deadline from the server
+ * (15 minutes, or until the slot starts). "Decide later" hides it; the request
+ * stays under Jobs → New until it is accepted, declined or runs out.
+ */
 export function JobOfferModal() {
-	const c = usePalette();
-	const offer = usePartnerStore((s) => s.incomingOffer);
-	const acceptOffer = usePartnerStore((s) => s.acceptOffer);
-	const declineOffer = usePartnerStore((s) => s.declineOffer);
-	const [secondsLeft, setSecondsLeft] = useState(0);
+	const jobs = usePartnerStore((s) => s.jobs);
+	const dismissed = usePartnerStore((s) => s.dismissedOffers);
+	const [now, setNow] = useState(() => Date.now());
 
 	useEffect(() => {
-		if (!offer?.expiresAt) return;
-		const expires = new Date(offer.expiresAt).getTime();
-		const tick = () => {
-			const left = Math.max(0, Math.ceil((expires - Date.now()) / 1000));
-			setSecondsLeft(left);
-			if (left === 0) declineOffer();
-		};
-		tick();
-		const id = setInterval(tick, 500);
+		const id = setInterval(() => setNow(Date.now()), 1000);
 		return () => clearInterval(id);
-	}, [offer, declineOffer]);
+	}, []);
 
+	const offer = openOffers(jobs, now).find((j) => !dismissed.includes(j.id));
 	if (!offer) return null;
+	// key: a fresh form (no half-chosen decline reason) for every request
+	return <OfferSheet key={offer.id} offer={offer} now={now} />;
+}
 
-	const handleAccept = () => {
-		const job = acceptOffer();
-		if (job) {
+function OfferSheet({ offer, now }: { offer: Job; now: number }) {
+	const c = usePalette();
+	const timeout = usePartnerStore((s) => (s.profile?.offerTimeoutMinutes ?? 15) * 60);
+	const isAgency = usePartnerStore((s) => s.profile?.providerType === 'Agency');
+	const allTeam = usePartnerStore((s) => s.team);
+	const team = allTeam.filter((m) => m.active);
+	const dismissOffer = usePartnerStore((s) => s.dismissOffer);
+
+	const [step, setStep] = useState<'offer' | 'decline'>('offer');
+	const [memberId, setMemberId] = useState<string | undefined>();
+	const [reason, setReason] = useState<string>(DECLINE_REASONS[0]);
+	const [busy, setBusy] = useState<'accept' | 'decline' | null>(null);
+	const [error, setError] = useState<string | null>(null);
+
+	const secondsLeft = offer.respondBy ? Math.max(0, (new Date(offer.respondBy).getTime() - now) / 1000) : timeout;
+	const urgent = secondsLeft <= 120;
+
+	const accept = async () => {
+		setBusy('accept');
+		setError(null);
+		try {
+			const job = await acceptJob(offer.id, memberId);
 			Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
 			router.push(`/job/${job.id}`);
+		} catch (e) {
+			setError((e as Error).message);
+		} finally {
+			setBusy(null);
+		}
+	};
+
+	const decline = async () => {
+		setBusy('decline');
+		setError(null);
+		try {
+			await declineJob(offer.id, reason);
+		} catch (e) {
+			setError((e as Error).message);
+		} finally {
+			setBusy(null);
 		}
 	};
 
 	return (
-		<Modal visible transparent animationType="slide" onRequestClose={declineOffer}>
+		<Modal visible transparent animationType="slide" onRequestClose={() => dismissOffer(offer.id)}>
 			<View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.55)' }}>
-				<View style={{ backgroundColor: c.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.xl, paddingBottom: 40, gap: space.md }}>
+				<View
+					accessibilityLabel="New job request"
+					style={{ backgroundColor: c.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.xl, paddingBottom: 40, gap: space.md }}
+				>
 					<Row style={{ justifyContent: 'space-between' }}>
 						<Badge label="New job request" tone="accent" />
 						<Row gap={6}>
-							<Ionicons name="timer-outline" size={16} color={secondsLeft <= 10 ? c.danger : c.textMuted} />
-							<Text style={{ color: secondsLeft <= 10 ? c.danger : c.textMuted, fontWeight: '800' }}>{secondsLeft}s</Text>
+							<Ionicons name="timer-outline" size={16} color={urgent ? c.danger : c.textMuted} />
+							<Text style={{ color: urgent ? c.danger : c.textMuted, fontWeight: '800' }}>{formatCountdown(secondsLeft)} left</Text>
 						</Row>
 					</Row>
 
@@ -58,30 +96,65 @@ export function JobOfferModal() {
 						<View style={{ flex: 1 }}>
 							<Text style={{ color: c.text, fontSize: 19, fontWeight: '800' }}>{offer.serviceName}</Text>
 							<Text style={{ color: c.textMuted, fontSize: 13, fontWeight: '600', marginTop: 2 }}>
-								{offer.customerName} · {offer.distanceKm} km away
+								{offer.id} · {offer.customerName}
 							</Text>
 						</View>
 					</Row>
 
 					<View style={{ backgroundColor: c.surfaceMuted, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 4 }}>
-						<InfoRow icon="location-outline" label="Address" value={offer.address} />
-						<InfoRow icon="time-outline" label="Slot" value={`${offer.date} · ${offer.timeSlot}`} />
+						<InfoRow icon="time-outline" label="When" value={`${formatJobDate(offer.scheduledDate)} · ${offer.timeSlot}`} />
+						<InfoRow icon="location-outline" label="Area" value={`${offer.locality ?? '—'} (${offer.locationType}). Full address after you accept.`} />
 						<InfoRow
 							icon="wallet-outline"
 							label="Payment"
-							value={`${formatINR(offer.amount)} · ${offer.paymentMethod === 'pay_now' ? 'Paid online' : 'Collect after service'} · You earn ${formatINR(netAmount(offer))}`}
+							value={`${formatINR(offer.amount)} · ${offer.paymentMethod === 'pay_now' ? 'Pay now (online payment coming soon)' : 'Collect after service'} · You earn ${formatINR(offer.earning)}`}
 						/>
 						{offer.notes ? <InfoRow icon="document-text-outline" label="Customer note" value={offer.notes} /> : null}
 					</View>
 
 					<View style={{ height: 6, borderRadius: 3, backgroundColor: c.border, overflow: 'hidden' }}>
-						<View style={{ height: 6, width: `${(secondsLeft / 30) * 100}%`, backgroundColor: secondsLeft <= 10 ? c.danger : c.accent }} />
+						<View style={{ height: 6, width: `${Math.min(100, (secondsLeft / timeout) * 100)}%`, backgroundColor: urgent ? c.danger : c.accent }} />
 					</View>
 
-					<Row gap={space.md}>
-						<Button title="Decline" variant="outline" onPress={declineOffer} style={{ flex: 1 }} />
-						<Button title="Accept job" variant="accent" icon="checkmark" onPress={handleAccept} style={{ flex: 2 }} />
-					</Row>
+					{step === 'offer' ? (
+						<>
+							{isAgency && team.length > 0 ? (
+								<View style={{ gap: space.sm }}>
+									<Label>Send a team member (optional)</Label>
+									<View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+										{team.map((m) => (
+											<Chip key={m.id} label={m.name} icon="person-outline" selected={memberId === m.id} onPress={() => setMemberId(memberId === m.id ? undefined : m.id)} />
+										))}
+									</View>
+								</View>
+							) : null}
+							{error ? <Text style={{ color: c.danger, fontWeight: '600' }}>{error}</Text> : null}
+							<Row gap={space.md}>
+								<Button title="Decline" variant="outline" onPress={() => setStep('decline')} disabled={busy !== null} style={{ flex: 1 }} />
+								<Button title="Accept job" variant="accent" icon="checkmark" onPress={accept} loading={busy === 'accept'} disabled={busy !== null} style={{ flex: 2 }} />
+							</Row>
+							<Button title="Decide later" variant="ghost" onPress={() => dismissOffer(offer.id)} />
+							{offer.respondBy ? (
+								<Body muted size={11}>
+									If you don’t answer by {formatTime(offer.respondBy)}, the booking is cancelled and the customer can book someone else.
+								</Body>
+							) : null}
+						</>
+					) : (
+						<>
+							<Label>Why are you declining?</Label>
+							<View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+								{DECLINE_REASONS.map((r) => (
+									<Chip key={r} label={r} selected={reason === r} onPress={() => setReason(r)} />
+								))}
+							</View>
+							{error ? <Text style={{ color: c.danger, fontWeight: '600' }}>{error}</Text> : null}
+							<Row gap={space.md}>
+								<Button title="Back" variant="outline" onPress={() => setStep('offer')} disabled={busy !== null} style={{ flex: 1 }} />
+								<Button title="Decline job" variant="danger" onPress={decline} loading={busy === 'decline'} disabled={busy !== null} style={{ flex: 2 }} />
+							</Row>
+						</>
+					)}
 				</View>
 			</View>
 		</Modal>

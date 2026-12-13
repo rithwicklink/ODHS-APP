@@ -1,10 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Redirect, router } from 'expo-router';
+import { router } from 'expo-router';
 import { ImageBackground, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Row } from '@/components/ui';
-import { usePartnerStore } from '@/store/usePartnerStore';
 import { radius, space } from '@/theme';
 
 const perks = [
@@ -14,10 +13,6 @@ const perks = [
 ] as const;
 
 export default function Welcome() {
-	// Signed in but registration unfinished → resume the wizard.
-	const resumeRegistration = usePartnerStore((s) => s.token !== null && s.profile === null);
-	if (resumeRegistration) return <Redirect href="/register" />;
-
 	return (
 		<ImageBackground source={require('../../../assets/hero.jpg')} style={{ flex: 1, backgroundColor: '#0a0a0b' }} blurRadius={12}>
 			<View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.65)' }]} />
@@ -56,7 +51,7 @@ export default function Welcome() {
 				</View>
 
 				<View style={{ gap: space.sm }}>
-					<Button title="Register or sign in" variant="accent" icon="arrow-forward" onPress={() => router.push('/login')} />
+					<Button title="Sign in" variant="accent" icon="arrow-forward" onPress={() => router.push('/login')} />
 					<Text style={{ color: '#a3a3a3', fontSize: 11, textAlign: 'center' }}>© 2026 Need Platform · Built for Kozhikode, Kerala</Text>
 				</View>
 			</SafeAreaView>

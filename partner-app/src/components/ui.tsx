@@ -203,9 +203,15 @@ export function Chip({ label, selected, onPress, icon }: { label: string; select
 export function Segmented<T extends string>({ options, value, onChange }: { options: readonly T[]; value: T; onChange: (v: T) => void }) {
 	const c = usePalette();
 	return (
-		<View style={[styles.segmented, { backgroundColor: c.surfaceMuted }]}>
+		<View accessibilityRole="tablist" style={[styles.segmented, { backgroundColor: c.surfaceMuted }]}>
 			{options.map((o) => (
-				<Pressable key={o} onPress={() => onChange(o)} style={[styles.segment, value === o && { backgroundColor: c.surface, shadowOpacity: 0.08 }]}>
+				<Pressable
+					key={o}
+					onPress={() => onChange(o)}
+					accessibilityRole="tab"
+					accessibilityState={{ selected: value === o }}
+					style={[styles.segment, value === o && { backgroundColor: c.surface, shadowOpacity: 0.08 }]}
+				>
 					<Text style={{ color: value === o ? c.text : c.textMuted, fontWeight: '700', fontSize: 13 }}>{o}</Text>
 				</Pressable>
 			))}
@@ -356,3 +362,14 @@ const styles = StyleSheet.create({
 	track: { width: 48, height: 28, borderRadius: 14, padding: 4 },
 	thumb: { width: 20, height: 20, borderRadius: 10, backgroundColor: '#fff' }
 });
+
+/** Banner for screens that are not connected to the server yet. */
+export function PreviewNotice({ text = 'Changes here are saved on this phone only for now. Saving them to your Need account is coming soon.' }: { text?: string }) {
+	const c = usePalette();
+	return (
+		<View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start', padding: 12, borderRadius: radius.md, backgroundColor: c.infoSoft }}>
+			<Ionicons name="information-circle-outline" size={18} color={c.info} />
+			<Text style={{ flex: 1, color: c.text, fontSize: 12, fontWeight: '600', lineHeight: 17 }}>{text}</Text>
+		</View>
+	);
+}

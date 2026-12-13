@@ -1,96 +1,127 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, Text } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { partnerApi } from '@/api/client';
-import { Body, Button, Field, OtpInput, Row, Screen, Stepper, Subtitle, Title } from '@/components/ui';
-import { DEMO_PHONE } from '@/data/seed';
-import { usePartnerStore } from '@/store/usePartnerStore';
-import { usePalette } from '@/theme';
+import { ApiError } from '@/api/http';
+import { finishSignIn } from '@/api/session';
+import { Body, Button, Field, OtpInput, Row, Screen, Subtitle, Title } from '@/components/ui';
+import { space, usePalette } from '@/theme';
 import { formatPhone, isValidPhone } from '@/utils/format';
+
+const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Please try again.');
 
 export default function Login() {
 	const c = usePalette();
-	const signIn = usePartnerStore((s) => s.signIn);
-	const loadDemoAccount = usePartnerStore((s) => s.loadDemoAccount);
-
-	const [step, setStep] = useState<'phone' | 'otp'>('phone');
+	const [step, setStep] = useState<'start' | 'code'>('start');
 	const [phone, setPhone] = useState('');
-	const [otp, setOtp] = useState('');
-	const [loading, setLoading] = useState(false);
+	const [code, setCode] = useState('');
+	const [busy, setBusy] = useState<'google' | 'send' | 'verify' | null>(null);
+	const [error, setError] = useState<string | null>(null);
 
-	const sendOtp = async () => {
-		setLoading(true);
+	const google = async () => {
+		setBusy('google');
+		setError(null);
+		try {
+			const auth = await partnerApi.signInWithGoogle();
+			if (auth) await finishSignIn(auth); // the root layout then shows the right screen
+		} catch (e) {
+			setError(message(e));
+		} finally {
+			setBusy(null);
+		}
+	};
+
+	const sendCode = async () => {
+		setBusy('send');
+		setError(null);
 		try {
 			await partnerApi.sendOtp(phone);
-			setOtp('');
-			setStep('otp');
+			setCode('');
+			setStep('code');
 		} catch (e) {
-			Alert.alert('Could not send OTP', (e as Error).message);
+			setError(message(e));
 		} finally {
-			setLoading(false);
+			setBusy(null);
 		}
 	};
 
 	const verify = async () => {
-		setLoading(true);
+		setBusy('verify');
+		setError(null);
 		try {
-			const { token, isNewPartner } = await partnerApi.verifyOtp(phone, otp);
-			signIn(phone, token);
-			if (isNewPartner) {
-				router.replace('/register');
-			} else {
-				// Existing partner: the root guard switches to the tabs once a profile exists.
-				loadDemoAccount();
-			}
+			await finishSignIn(await partnerApi.verifyOtp(phone, code));
 		} catch (e) {
-			Alert.alert('Verification failed', (e as Error).message);
+			setError(e instanceof ApiError && e.code === 'otp_invalid' ? `Wrong code. ${e.extra.attemptsLeft ?? ''} tries left.` : message(e));
+			setCode('');
 		} finally {
-			setLoading(false);
+			setBusy(null);
 		}
 	};
 
+	if (step === 'code') {
+		return (
+			<Screen edges={['top', 'bottom']}>
+				<Pressable onPress={() => setStep('start')} hitSlop={10}>
+					<Text style={{ color: c.textMuted, fontWeight: '700' }}>← Back</Text>
+				</Pressable>
+				<Title>Enter code</Title>
+				<Subtitle>
+					Test sign-in for {formatPhone(phone)}. SMS isn’t live yet: use the test code from the Need team (it is also printed in the server log).
+				</Subtitle>
+				<OtpInput value={code} onChange={setCode} />
+				{error ? <ErrorText text={error} /> : null}
+				<Button title="Verify & sign in" icon="arrow-forward" onPress={verify} disabled={code.length !== 4} loading={busy === 'verify'} />
+				<Button title="Send a new code" variant="ghost" onPress={sendCode} disabled={busy !== null} />
+			</Screen>
+		);
+	}
+
 	return (
 		<Screen edges={['top', 'bottom']}>
-			<Pressable onPress={() => (step === 'otp' ? setStep('phone') : router.back())} hitSlop={10}>
+			<Pressable onPress={() => router.back()} hitSlop={10}>
 				<Text style={{ color: c.textMuted, fontWeight: '700' }}>← Back</Text>
 			</Pressable>
-			<Stepper steps={2} current={step === 'phone' ? 0 : 1} />
+			<Title accent="Portal">Partner</Title>
+			<Subtitle>Sign in with the Google account linked to your Need partner business.</Subtitle>
 
-			{step === 'phone' ? (
-				<>
-					<Title accent="Portal">Partner</Title>
-					<Subtitle>Enter the mobile number you use for your business. We’ll send a 4-digit code.</Subtitle>
-					<Field
-						label="Mobile number"
-						icon="call-outline"
-						prefix="+91"
-						value={phone}
-						onChangeText={(t) => setPhone(t.replace(/\D/g, '').slice(0, 10))}
-						keyboardType="phone-pad"
-						placeholder="98765 43210"
-						maxLength={10}
-						autoFocus
-						error={phone.length === 10 && !isValidPhone(phone) ? 'Enter a valid Indian mobile number' : undefined}
-					/>
-					<Button title={loading ? 'Sending OTP…' : 'Send OTP'} variant="accent" icon="arrow-forward" onPress={sendOtp} disabled={!isValidPhone(phone)} loading={loading} />
-					<Row style={{ justifyContent: 'center' }}>
-						<Pressable onPress={() => setPhone(DEMO_PHONE)} hitSlop={8}>
-							<Body muted size={12}>
-								Just exploring? Tap to use the demo agency account ({formatPhone(DEMO_PHONE)})
-							</Body>
-						</Pressable>
-					</Row>
-				</>
-			) : (
-				<>
-					<Title>Enter OTP</Title>
-					<Subtitle>Code sent to {formatPhone(phone)}. In this demo, any 4 digits work.</Subtitle>
-					<OtpInput value={otp} onChange={setOtp} />
-					<Button title={loading ? 'Verifying…' : 'Verify & continue'} icon="arrow-forward" onPress={verify} disabled={otp.length !== 4} loading={loading} />
-					<Button title="Resend code" variant="ghost" onPress={sendOtp} disabled={loading} />
-				</>
-			)}
+			<Button title="Continue with Google" icon="logo-google" variant="primary" onPress={google} loading={busy === 'google'} disabled={busy !== null} />
+			{error ? <ErrorText text={error} /> : null}
+
+			<Row gap={space.md} style={{ marginVertical: space.sm }}>
+				<View style={{ flex: 1, height: 1, backgroundColor: c.border }} />
+				<Body muted size={12}>
+					or test sign-in
+				</Body>
+				<View style={{ flex: 1, height: 1, backgroundColor: c.border }} />
+			</Row>
+
+			<Field
+				label="Mobile number"
+				icon="call-outline"
+				prefix="+91"
+				value={phone}
+				onChangeText={(t) => setPhone(t.replace(/\D/g, '').slice(0, 10))}
+				keyboardType="phone-pad"
+				placeholder="70000 00003"
+				maxLength={10}
+				error={phone.length === 10 && !isValidPhone(phone) ? 'Enter a valid Indian mobile number' : undefined}
+			/>
+			<Button title="Get test code" variant="outline" icon="key-outline" onPress={sendCode} disabled={!isValidPhone(phone) || busy !== null} loading={busy === 'send'} />
+			<Row gap={6} style={{ alignItems: 'flex-start' }}>
+				<Ionicons name="information-circle-outline" size={15} color={c.textMuted} />
+				<View style={{ flex: 1 }}>
+					<Body muted size={12}>
+						For testing only, until SMS is set up. It is switched off on the live server.
+					</Body>
+				</View>
+			</Row>
 		</Screen>
 	);
+}
+
+function ErrorText({ text }: { text: string }) {
+	const c = usePalette();
+	return <Text style={{ color: c.danger, fontSize: 13, fontWeight: '600' }}>{text}</Text>;
 }

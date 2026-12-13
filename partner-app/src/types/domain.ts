@@ -1,12 +1,10 @@
 /**
  * Domain model for the Need Partner app.
  *
- * These types deliberately mirror the customer web app (SvelteKit, `../web/src/lib`)
- * so both sides speak the same language:
- *   - `ServiceItem`   ⇄ web `src/lib/data/services.ts`
- *   - `Job`           ⇄ web `BookedOrder` in `src/lib/state/booking.svelte.ts`
- *
- * When a real backend is introduced, move these into a shared package.
+ * Filled from the backend (`../backend`) by `src/api/client.ts`:
+ *   - `PartnerProfile`, `PartnerService`, `TeamMember` ⇄ GET /v1/partner/me
+ *   - `Job`                                            ⇄ /v1/partner/jobs (code `KC-xxxx`, same as the customer sees)
+ *   - `ServiceItem` is the customer catalogue shape (web `src/lib/api/catalogue.ts`)
  */
 
 export type ServiceCategory = 'Cleaning' | 'Plumbing' | 'Electrical' | 'AC Repair';
@@ -77,6 +75,7 @@ export interface PartnerProfile {
 	businessName: string;
 	ownerName: string;
 	email: string;
+	city: string;
 	baseLocation: string;
 	serviceAreas: string[];
 	categories: ServiceCategory[];
@@ -90,40 +89,67 @@ export interface PartnerProfile {
 	documents: KycDocument[];
 	bank: BankDetails;
 	verificationStatus: VerificationStatus;
+	rejectionReason: string | null;
 	rating: number;
+	ratingCount: number;
+	/** Platform commission on completed jobs, e.g. 0.15. */
+	commissionRate: number;
+	/** Minutes allowed to accept a new booking before it is cancelled. */
+	offerTimeoutMinutes: number;
 	joinedAt: string;
 }
 
-export type JobStatus = 'Offered' | 'Accepted' | 'InProgress' | 'Completed' | 'Cancelled' | 'Declined';
+/**
+ * New = waiting for you to accept (customer sees "Waiting for provider").
+ * Same states as the backend: searching, accepted, in_progress, completed, cancelled.
+ */
+export type JobStatus = 'Offered' | 'Accepted' | 'InProgress' | 'Completed' | 'Cancelled';
+
+/** Why a job was cancelled: you declined, you didn't answer in time, the customer, you, or Need support. */
+export type CancelCode = 'declined' | 'no_response' | 'customer' | 'partner' | 'admin';
+
+/** Unpaid = the customer chose Pay now, but online payment isn't live yet. */
+export type PaymentStatus = 'Unpaid' | 'Paid' | 'Pay After Service' | 'Collected' | 'Refunded';
 
 export interface Job {
-	/** Same `KC-xxxx` id the customer sees in their booking history. */
+	/** Same `KC-xxxx` code the customer sees in My Bookings. */
 	id: string;
 	serviceId: string;
 	serviceName: string;
 	category: ServiceCategory;
+	/** First name only until you accept. */
 	customerName: string;
-	customerPhone: string;
-	address: string;
+	/** Shown once you accept. */
+	customerPhone: string | null;
+	/** Full address, shown once you accept. */
+	address: string | null;
+	locality: string | null;
 	locationType: LocationType;
-	date: string;
+	/** YYYY-MM-DD */
+	scheduledDate: string;
 	timeSlot: string;
+	isExpress: boolean;
 	notes: string;
+	/** Service price (what you collect for Pay after service). */
 	amount: number;
+	/** What you keep after the Need commission. */
+	earning: number;
 	paymentMethod: PaymentMethod;
-	paymentStatus: 'Paid' | 'Pay After Service' | 'Collected';
+	paymentStatus: PaymentStatus;
 	status: JobStatus;
-	/** The customer's 4-digit Service Start OTP. Verified server-side in production. */
-	otp: string;
-	distanceKm: number;
-	/** Agency team member handling the visit. */
-	assignedTo?: string;
+	cancelCode: CancelCode | null;
+	cancelReason: string | null;
+	/** Agency team member's name. */
+	assignedTo: string | null;
+	/** New jobs: accept before this time (ISO). */
+	respondBy: string | null;
+	/** Wrong start codes left before the job locks. */
+	startCodeAttemptsLeft: number;
 	createdAt: string;
-	/** Offers only: ISO time after which the ping lapses. */
-	expiresAt?: string;
-	startedAt?: string;
-	completedAt?: string;
-	customerRating?: number;
+	acceptedAt: string | null;
+	startedAt: string | null;
+	completedAt: string | null;
+	cancelledAt: string | null;
 }
 
 export interface TeamMember {

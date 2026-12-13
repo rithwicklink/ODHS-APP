@@ -1,43 +1,36 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { partnerApi } from '@/api/client';
+import { AccountStatus } from '@/components/AccountStatus';
 import { JobCard } from '@/components/JobCard';
-import { Body, Button, Card, EmptyState, type IconName, Row, Screen, SectionHeader, StatTile } from '@/components/ui';
+import { Body, Card, EmptyState, type IconName, Row, Screen, SectionHeader, StatTile } from '@/components/ui';
+import { POLL_SECONDS } from '@/hooks/useJobPings';
 import { summarizeEarnings, upcomingJobs } from '@/store/selectors';
-import { usePartnerStore } from '@/store/usePartnerStore';
+import { openOffers, usePartnerStore } from '@/store/usePartnerStore';
 import { radius, space, usePalette } from '@/theme';
 import { formatINR } from '@/utils/format';
 
 export default function Home() {
+	const verified = usePartnerStore((s) => s.account === 'partner' && s.profile?.verificationStatus === 'verified');
+	return verified ? <Dashboard /> : <AccountStatus />;
+}
+
+function Dashboard() {
 	const c = usePalette();
 	const profile = usePartnerStore((s) => s.profile)!;
 	const jobs = usePartnerStore((s) => s.jobs);
 	const payouts = usePartnerStore((s) => s.payouts);
 	const services = usePartnerStore((s) => s.services);
-	const team = usePartnerStore((s) => s.team);
-	const isOnline = usePartnerStore((s) => s.isOnline);
-	const setOnline = usePartnerStore((s) => s.setOnline);
-	const updateProfile = usePartnerStore((s) => s.updateProfile);
-	const [checking, setChecking] = useState(false);
+	const dismissed = usePartnerStore((s) => s.dismissedOffers);
 
 	const earnings = summarizeEarnings(jobs, payouts);
 	const upcoming = upcomingJobs(jobs);
 	const activeServices = services.filter((s) => s.active).length;
-	const verified = profile.verificationStatus === 'verified';
+	const offers = openOffers(jobs);
+	const waiting = offers.filter((j) => dismissed.includes(j.id));
 	const hour = new Date().getHours();
 	const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-
-	const checkStatus = async () => {
-		setChecking(true);
-		try {
-			updateProfile({ verificationStatus: await partnerApi.fetchVerificationStatus(profile) });
-		} finally {
-			setChecking(false);
-		}
-	};
 
 	return (
 		<Screen>
@@ -53,62 +46,46 @@ export default function Home() {
 				</Pressable>
 			</Row>
 
-			{!verified ? (
-				<Card style={{ backgroundColor: c.accentSoft, borderColor: 'transparent', gap: space.sm }}>
-					<Row gap={10}>
-						<Ionicons name="hourglass-outline" size={20} color={c.accentStrong} />
-						<Body bold>Verification in progress</Body>
-					</Row>
-					<Body muted size={13}>
-						Our team is reviewing your documents. You’ll start receiving job requests once approved. Meanwhile, set up your services and prices.
-					</Body>
-					<Row gap={space.sm}>
-						<Button title="Check status" variant="primary" onPress={checkStatus} loading={checking} style={{ flex: 1, minHeight: 42 }} />
-						<Button title="Documents" variant="outline" onPress={() => router.push('/documents')} style={{ flex: 1, minHeight: 42 }} />
-					</Row>
-				</Card>
-			) : (
-				<Pressable
-					onPress={() => setOnline(!isOnline)}
-					accessibilityRole="switch"
-					accessibilityState={{ checked: isOnline }}
-					style={{ borderRadius: radius.xl, padding: space.xl, backgroundColor: isOnline ? c.success : c.inverseBg, gap: 6 }}
-				>
-					<Row style={{ justifyContent: 'space-between' }}>
-						<Text style={{ color: isOnline ? '#fff' : c.inverseText, fontSize: 22, fontWeight: '900' }}>{isOnline ? "You're online" : "You're offline"}</Text>
-						<View style={{ width: 58, height: 32, borderRadius: 16, padding: 4, backgroundColor: isOnline ? 'rgba(255,255,255,0.3)' : 'rgba(128,128,128,0.4)' }}>
-							<View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: '#fff', transform: [{ translateX: isOnline ? 26 : 0 }] }} />
-						</View>
-					</Row>
-					<Text style={{ color: isOnline ? 'rgba(255,255,255,0.9)' : c.inverseText, opacity: isOnline ? 1 : 0.7, fontSize: 13, fontWeight: '600' }}>
-						{isOnline
-							? activeServices > 0
-								? `Listening for bookings across ${profile.serviceAreas.length} areas…`
-								: 'No active services: customers cannot book you yet.'
-							: 'Go online to receive live job requests from nearby customers.'}
-					</Text>
+			<View style={{ borderRadius: radius.xl, padding: space.xl, backgroundColor: c.success, gap: 6 }}>
+				<Row gap={10}>
+					<View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: '#fff' }} />
+					<Text style={{ color: '#fff', fontSize: 20, fontWeight: '900' }}>Receiving bookings</Text>
+				</Row>
+				<Text style={{ color: 'rgba(255,255,255,0.92)', fontSize: 13, fontWeight: '600' }}>
+					{activeServices > 0
+						? `New requests in your ${profile.serviceAreas.length} areas pop up here while the app is open (checked every ${POLL_SECONDS} s). Keep it open to answer within 15 minutes.`
+						: 'No active services: customers cannot book you yet.'}
+				</Text>
+			</View>
+
+			{waiting.length > 0 ? (
+				<Pressable onPress={() => router.push('/jobs')}>
+					<Card style={{ backgroundColor: c.accentSoft, borderColor: 'transparent' }}>
+						<Row gap={10}>
+							<Ionicons name="notifications" size={20} color={c.accentStrong} />
+							<Body bold>
+								{waiting.length} request{waiting.length > 1 ? 's' : ''} waiting for your answer
+							</Body>
+						</Row>
+					</Card>
 				</Pressable>
-			)}
+			) : null}
 
 			<Row gap={space.md}>
 				<StatTile icon="cash-outline" label="Today's earnings" value={formatINR(earnings.today)} />
 				<StatTile icon="checkmark-done-outline" label="Jobs done today" value={String(earnings.completedToday)} tone={c.success} />
 			</Row>
 			<Row gap={space.md}>
-				<StatTile icon="star-outline" label="Rating" value={earnings.avgRating ? `${earnings.avgRating} ★` : profile.rating ? `${profile.rating} ★` : 'New'} tone={c.accent} />
+				<StatTile icon="star-outline" label="Rating" value={profile.ratingCount ? `${profile.rating.toFixed(1)} ★` : 'New'} tone={c.accent} />
 				<StatTile icon="layers-outline" label="Live services" value={`${activeServices}/${services.length}`} tone={c.info} />
 			</Row>
 
 			<SectionHeader title="Upcoming jobs" action={upcoming.length ? 'See all' : undefined} onAction={() => router.push('/jobs')} />
 			{upcoming.length === 0 ? (
-				<EmptyState
-					icon="briefcase-outline"
-					title="No upcoming jobs"
-					message={verified ? 'Go online and accepted bookings will show up here.' : 'Jobs appear here once your account is verified.'}
-				/>
+				<EmptyState icon="briefcase-outline" title="No upcoming jobs" message="Bookings you accept show up here." />
 			) : (
 				upcoming.slice(0, 3).map((job) => (
-					<JobCard key={job.id} job={job} assigneeName={team.find((m) => m.id === job.assignedTo)?.name} onPress={() => router.push(`/job/${job.id}`)} />
+					<JobCard key={job.id} job={job} onPress={() => router.push(`/job/${job.id}`)} />
 				))
 			)}
 

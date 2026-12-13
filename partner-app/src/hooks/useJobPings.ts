@@ -1,33 +1,71 @@
 import * as Haptics from 'expo-haptics';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
+import { AppState } from 'react-native';
 
-import { simulateIncomingJob } from '@/api/client';
-import { usePartnerStore } from '@/store/usePartnerStore';
+import { partnerApi } from '@/api/client';
+import { ApiError } from '@/api/http';
+import { loadAccount } from '@/api/session';
+import { type JobTab, tabOf, usePartnerStore } from '@/store/usePartnerStore';
+
+/** How often the app asks the server for new bookings while it is open. */
+export const POLL_SECONDS = 15;
+
+/** Fetch one or more job lists from the API into the store. */
+export async function refreshJobs(...tabs: JobTab[]): Promise<void> {
+	const lists = await Promise.all(tabs.map((tab) => partnerApi.listJobs(tab)));
+	const { setJobsForTab } = usePartnerStore.getState();
+	tabs.forEach((tab, i) => setJobsForTab(tab, lists[i]));
+}
 
 /**
- * While the partner is online and verified, listens for new bookings.
+ * While the app is open (and in the foreground), checks for new bookings and
+ * changes to upcoming jobs every 15 seconds. A new booking vibrates the phone
+ * and opens the request popup (JobOfferModal).
  *
- * Production: subscribe to the realtime channel (WebSocket / FCM data
- * message) here and call `receiveOffer` with the payload. The mock emits a
- * job every 12–25 seconds.
+ * Push notifications (alerts while the app is closed) are a later step.
  */
 export function useJobPings() {
-	const isOnline = usePartnerStore((s) => s.isOnline);
-	const verified = usePartnerStore((s) => s.profile?.verificationStatus === 'verified');
-	const hasOffer = usePartnerStore((s) => s.incomingOffer !== null);
+	const seen = useRef<Set<string> | null>(null);
 
-	useEffect(() => {
-		if (!isOnline || !verified || hasOffer) return;
-		const delay = 12000 + Math.random() * 13000;
-		const timer = setTimeout(() => {
-			const { profile, services, receiveOffer } = usePartnerStore.getState();
-			if (!profile) return;
-			const job = simulateIncomingJob(profile, services);
-			if (job) {
-				receiveOffer(job);
+	const poll = useCallback(async () => {
+		try {
+			const upcomingBefore = usePartnerStore.getState().jobs.filter((j) => tabOf(j) === 'upcoming').map((j) => j.id);
+			await refreshJobs('new', 'upcoming');
+			const upcomingNow = new Set(usePartnerStore.getState().jobs.filter((j) => tabOf(j) === 'upcoming').map((j) => j.id));
+			// an upcoming job left the list: completed, or cancelled by the customer or Need
+			if (upcomingBefore.some((id) => !upcomingNow.has(id))) await refreshJobs('completed', 'cancelled');
+			const offers = usePartnerStore.getState().jobs.filter((j) => j.status === 'Offered');
+			const ids = new Set(offers.map((j) => j.id));
+			if (seen.current && offers.some((j) => !seen.current!.has(j.id))) {
 				Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
 			}
-		}, delay);
-		return () => clearTimeout(timer);
-	}, [isOnline, verified, hasOffer]);
+			seen.current = ids;
+		} catch (e) {
+			// Verification status changed (e.g. suspended): reload the account so the right screen shows
+			if (e instanceof ApiError && (e.code === 'partner_not_verified' || e.code === 'not_a_partner')) {
+				loadAccount().catch(() => {});
+			}
+			// Network errors: try again on the next tick
+		}
+	}, []);
+
+	useEffect(() => {
+		poll();
+		refreshJobs('completed', 'cancelled').catch(() => {});
+		loadAccount().catch(() => {});
+		let timer: ReturnType<typeof setInterval> | null = setInterval(poll, POLL_SECONDS * 1000);
+		const sub = AppState.addEventListener('change', (state) => {
+			if (state === 'active') {
+				poll();
+				timer ??= setInterval(poll, POLL_SECONDS * 1000);
+			} else if (timer) {
+				clearInterval(timer);
+				timer = null;
+			}
+		});
+		return () => {
+			if (timer) clearInterval(timer);
+			sub.remove();
+		};
+	}, [poll]);
 }
