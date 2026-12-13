@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 from typing import Literal
+from uuid import UUID
 
 from app.auth.schemas import CamelModel
 
@@ -13,6 +14,13 @@ class CategoryOut(CamelModel):
     name: str                 # e.g. 'AC Repair'
     requires_license: bool
     service_count: int        # services listed in the city asked for
+
+
+class PolicyOut(CamelModel):
+    """The city's booking rules (same for every service in the city for now)."""
+    visiting_fee: float           # rupees, added to the service price
+    platform_fee: float           # rupees, added to the service price
+    free_cancellation_hours: int  # free cancellation until this many hours before the slot
 
 
 class ServiceOut(CamelModel):
@@ -28,10 +36,12 @@ class ServiceOut(CamelModel):
     duration_minutes: int
     rating: float
     reviews: int
-    available_today: bool
+    available_today: bool     # takes same-day bookings and a slot today is still open
     tag: str | None
     description: str
     inclusions: list[str]
+    cover_photo: str | None   # first photo, if any
+    policy: PolicyOut
 
 
 class ServicePage(CamelModel):
@@ -50,12 +60,42 @@ class ProviderOut(CamelModel):
     experience_years: int | None   # individuals
     staff_count: int | None        # agencies
     joined_at: dt.datetime
+    service_area_count: int        # localities the provider takes jobs in
+
+
+class PhotoOut(CamelModel):
+    url: str
+    caption: str | None
 
 
 class ServiceDetail(ServiceOut):
     city: str
     city_slug: str
     provider: ProviderOut
+    photos: list[PhotoOut]
+    more_from_provider: list[ServiceOut]   # up to 4 other services from the same provider
+
+
+class ReviewOut(CamelModel):
+    id: UUID
+    rating: int               # 1-5
+    comment: str | None
+    author: str               # first name and last initial, e.g. 'Asha M.'
+    created_at: dt.datetime
+
+
+class ReviewSummary(CamelModel):
+    average: float
+    count: int
+    breakdown: dict[str, int]  # '5' .. '1' -> number of reviews
+
+
+class ReviewPage(CamelModel):
+    summary: ReviewSummary
+    items: list[ReviewOut]
+    total: int
+    limit: int
+    offset: int
 
 
 class TimeSlotOut(CamelModel):
@@ -65,6 +105,9 @@ class TimeSlotOut(CamelModel):
     starts_at: dt.time | None
     ends_at: dt.time | None
     available: bool           # can still be booked for the date asked for
+    # why not: 'past' (already started / day over), 'express_today_only',
+    # 'no_same_day' (service takes no same-day bookings), 'full' (provider has no one free)
+    reason: Literal["past", "express_today_only", "no_same_day", "full"] | None
 
 
 class TimeSlotsOut(CamelModel):

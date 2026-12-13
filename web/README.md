@@ -47,12 +47,19 @@ Services, categories and time slots come from the public catalogue endpoints (no
 needed). For sample services on your machine, load the dev-only demo data once:
 `python db/migrate.py up --demo` (in `backend/`).
 
-- **Services** (`/services`): filter by category, agency/person, locality and search.
-- **Service page** (`/services/<slug>`): description, what's included, the provider and
-  a **Book now** button.
+- **Services** (`/services`): filter by category, agency/person, area served, search and
+  "Available today"; sort by rating, most booked or price; 12 at a time with **Load more**.
+  It starts with the area of your default address. Filters are kept in the link
+  (e.g. `/services?category=plumbing&locality=all&sort=price_asc&today=1`), so Back,
+  reload and shared links keep them.
+- **Service page** (`/services/<slug>`): photos (or a category banner), description,
+  what's included, the provider, customer reviews (5 at a time), more services from the
+  same provider and a **Book now** button. Fees and the cancellation window come from
+  the city's settings in the API.
 - **Home** (`/dashboard`): category counts, most-booked services and top agencies.
-- **Slot selection** (`/slot-select?service=<slug>`): the next 6 days and that day's time
-  slots; slots that have passed (and Express on later days) can't be picked.
+- **Slot selection** (`/slot-select?service=<slug>`): the next 6 days and that service's
+  time slots; slots that have passed, Express on later days, and slots where the provider
+  is fully booked ("Full") can't be picked. The total includes the city's fees.
 - **Confirm** keeps the booking in memory for now; opening it without a chosen service
   goes back to `/services`.
 

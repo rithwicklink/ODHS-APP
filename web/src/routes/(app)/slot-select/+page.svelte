@@ -18,7 +18,16 @@
 		LoaderCircle
 	} from 'lucide-svelte';
 	import { errorMessage } from '#lib/api/client.ts';
-	import { formatPrice, getService, isoDate, listTimeSlots, type ServiceItem, type TimeSlot } from '#lib/api/catalogue.ts';
+	import {
+		cancellationText,
+		formatPrice,
+		getService,
+		isoDate,
+		listServiceTimeSlots,
+		totalPrice,
+		type ServiceItem,
+		type TimeSlot
+	} from '#lib/api/catalogue.ts';
 	import { booking } from '#lib/state/booking.svelte.ts';
 
 	// The service comes from ?service=<slug>, else from the booking draft.
@@ -64,14 +73,16 @@
 	let selectedSlotId = $state<number | null>(booking.draft.timeSlotId);
 	const selectedSlot = $derived(slots.find((s) => s.id === selectedSlotId && s.available) ?? null);
 
-	// Load the slots for the chosen date; keep the choice if it is still free, else pick the first free one.
+	// Load this service's slots for the chosen date (closed when passed or the provider is full);
+	// keep the choice if it is still free, else pick the first free one.
 	let requestNo = 0;
 	$effect(() => {
 		const date = selectedDateIso;
+		if (!serviceSlug) return;
 		const mine = ++requestNo;
 		slotsLoading = true;
 		slotsError = '';
-		listTimeSlots(date)
+		listServiceTimeSlots(serviceSlug, date)
 			.then((result) => {
 				if (mine !== requestNo) return;
 				slots = result.slots;
@@ -95,6 +106,13 @@
 		if (hour < 18) return 'Evening';
 		return 'Late Evening';
 	}
+
+	const REASON_TEXT: Record<NonNullable<TimeSlot['reason']>, string> = {
+		past: 'Passed',
+		express_today_only: 'Today only',
+		no_same_day: 'Not today',
+		full: 'Full'
+	};
 
 	let locationType = $state<'Home' | 'Office' | 'Other'>(booking.draft.locationType);
 	let address = $state(booking.draft.address);
@@ -203,7 +221,13 @@
 						<button
 							onclick={() => (selectedSlotId = slot.id)}
 							disabled={!slot.available}
-							title={slot.available ? undefined : 'Not available for this date'}
+							title={slot.available
+								? undefined
+								: slot.reason === 'full'
+									? 'The provider is fully booked in this slot'
+									: slot.reason === 'no_same_day'
+										? 'This service takes bookings from tomorrow'
+										: 'Not available for this date'}
 							class="p-4 rounded-2xl border text-left transition-all flex flex-col justify-between gap-2 disabled:opacity-40 disabled:cursor-not-allowed {isSelected
 								? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white shadow-md'
 								: 'bg-black/[0.03] dark:bg-white/[0.04] border-transparent enabled:hover:border-neutral-300 dark:enabled:hover:border-neutral-700 cursor-pointer'}"
@@ -219,7 +243,7 @@
 									{#if slot.isExpress}<Zap size={10} class="inline mr-0.5" />{/if}{slotTag(slot)}
 								</span>
 								{#if !slot.available}
-									<span class="text-[10px] font-bold text-neutral-500">Unavailable</span>
+									<span class="text-[10px] font-bold text-neutral-500">{slot.reason ? REASON_TEXT[slot.reason] : 'Unavailable'}</span>
 								{/if}
 							</div>
 							<span class="font-bold text-sm">{slot.label}</span>
@@ -330,7 +354,7 @@
 
 				<div class="flex items-center justify-between">
 					<span class="text-sm font-bold text-neutral-500">Total Payable</span>
-					<span class="text-3xl font-black">{formatPrice(selectedService.price)}</span>
+					<span class="text-3xl font-black">{formatPrice(totalPrice(selectedService))}</span>
 				</div>
 
 				<button
@@ -340,6 +364,9 @@
 				>
 					Continue to Confirmation <ArrowRight size={18} />
 				</button>
+				<p class="text-[11px] text-neutral-500 dark:text-neutral-400 text-center">
+					{cancellationText(selectedService.policy)}
+				</p>
 			{/if}
 		</aside>
 	</div>

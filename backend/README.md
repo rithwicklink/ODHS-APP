@@ -14,7 +14,7 @@ source .venv/bin/activate              # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
 cp .env.example .env                   # then fill in the values
 python db/migrate.py --seed           # create the tables (uses DATABASE_URL)
-python db/migrate.py --demo           # optional: 8 demo services to browse (development only)
+python db/migrate.py --demo           # optional: demo services, areas and reviews to browse (development only)
 uvicorn app.main:create_app --factory --reload
 ```
 
@@ -60,13 +60,30 @@ Proving a number with a code wins: an account that only typed the number in lose
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/v1/categories?city=kozhikode` | Categories with the number of services in the city |
-| GET | `/v1/cities/{city}/services` | Services customers can book. Query: `category` (code), `q` (search), `availableToday`, `providerType` (`agency`/`individual`), `locality` (id of the provider's base locality), `sort` (`rating`, `popular`, `price_asc`, `price_desc`), `limit` (max 50), `offset`. Returns `{items, total, limit, offset}` |
-| GET | `/v1/services/{slug}` | One service with its provider |
-| GET | `/v1/time-slots?city=kozhikode&date=YYYY-MM-DD` | Slots for a date (default today, city time). Today: started slots are `available: false`; Express is today only, until the last slot ends. Up to 30 days ahead. |
+| GET | `/v1/cities/{city}/services` | Services customers can book. Query: `category` (code), `q` (search), `availableToday`, `providerType` (`agency`/`individual`), `locality` (id of a locality the provider serves), `sort` (`rating`, `popular`, `price_asc`, `price_desc`), `limit` (max 50), `offset`. Returns `{items, total, limit, offset}` |
+| GET | `/v1/services/{slug}` | One service with its provider, `photos`, `moreFromProvider` (up to 4) and the city `policy` |
+| GET | `/v1/services/{slug}/reviews?limit=10&offset=0` | Reviews, newest first (hidden ones left out), with `summary` (average, count, stars breakdown). Names are shown as "Asha M." |
+| GET | `/v1/services/{slug}/time-slots?date=YYYY-MM-DD` | Slots for this service: like `/v1/time-slots`, and also closed when the provider is full (`reason: "full"`) or, today, when the service takes no same-day bookings (`"no_same_day"`) |
+| GET | `/v1/time-slots?city=kozhikode&date=YYYY-MM-DD` | Slots for a date (default today, city time). Today: started slots are `available: false`; Express is today only, until the last slot ends. Up to 30 days ahead. Each slot has a `reason` when not available. |
+
+Rules behind these answers:
+
+- **Slot capacity:** a provider can take as many bookings in one slot as it has
+  people: an individual 1, an agency its `staff_count`. Bookings of any of the
+  provider's services count; cancelled ones do not.
+- **`availableToday`** on a service is true when the service takes same-day
+  bookings and at least one of today's slots has not started and still has room.
+- **`policy`** (every service item): the city's `visitingFee`, `platformFee` and
+  `freeCancellationHours` (columns on `cities`, migration 035). The cancellation
+  rule is enforced once the bookings API adds cancelling.
+- **Photos** live in `service_photos` (migration 035). Partners will upload them from
+  the partner app once file storage is chosen; until then services show no photos.
 
 Only active services from **verified** partners in **live** cities are listed.
-Until partners can register, `python db/migrate.py --demo` loads 8 demo partners
-and services (`db/demo/`); it refuses to run when `ENVIRONMENT=production`.
+Until partners can register, `python db/migrate.py --demo` loads demo data (`db/demo/`):
+8 partners with 13 services, the areas each one serves, and demo customers with
+completed past bookings and reviews (so ratings come from real reviews). It refuses to
+run when `ENVIRONMENT=production`.
 
 ## Profile and address endpoints
 

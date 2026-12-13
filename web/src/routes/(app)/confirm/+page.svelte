@@ -15,7 +15,7 @@
 		KeyRound
 	} from 'lucide-svelte';
 	import { goto } from '$app/navigation';
-	import { formatPrice } from '#lib/api/catalogue.ts';
+	import { cancellationText, formatPrice, totalPrice } from '#lib/api/catalogue.ts';
 	import { booking, type BookedOrder, type PaymentMethod } from '#lib/state/booking.svelte.ts';
 
 	// Nothing to confirm without a chosen service and slot (e.g. opening /confirm directly).
@@ -244,16 +244,30 @@
 							<span class="text-neutral-500">Service Charge</span>
 							<span class="font-bold">{formatPrice(service.price)}</span>
 						</div>
-						<div class="flex justify-between">
-							<span class="text-neutral-500">Visiting & Platform Fee</span>
-							<span class="font-bold text-emerald-500">Free</span>
-						</div>
+						{#if service.policy.visitingFee > 0}
+							<div class="flex justify-between">
+								<span class="text-neutral-500">Visiting Fee</span>
+								<span class="font-bold">{formatPrice(service.policy.visitingFee)}</span>
+							</div>
+						{/if}
+						{#if service.policy.platformFee > 0}
+							<div class="flex justify-between">
+								<span class="text-neutral-500">Platform Fee</span>
+								<span class="font-bold">{formatPrice(service.policy.platformFee)}</span>
+							</div>
+						{/if}
+						{#if service.policy.visitingFee === 0 && service.policy.platformFee === 0}
+							<div class="flex justify-between">
+								<span class="text-neutral-500">Visiting & Platform Fee</span>
+								<span class="font-bold text-emerald-500">Free</span>
+							</div>
+						{/if}
 					</div>
 
 					<div class="flex items-center justify-between">
 						<div>
 							<span class="text-xs font-bold text-neutral-400 block uppercase">Total Amount</span>
-							<span class="text-3xl font-black">{formatPrice(service.price)}</span>
+							<span class="text-3xl font-black">{formatPrice(totalPrice(service))}</span>
 						</div>
 						<span class="px-3 py-1 rounded-full text-xs font-bold bg-black/5 dark:bg-white/10">
 							{paymentMethod === 'pay_now' ? 'Paying Now' : 'Pay After Service'}
@@ -268,14 +282,14 @@
 						{#if isProcessing}
 							Confirming Booking...
 						{:else}
-							{paymentMethod === 'pay_now' ? `Pay ${formatPrice(service.price)} & Book Now` : 'Confirm Instant Booking'}
+							{paymentMethod === 'pay_now' ? `Pay ${formatPrice(totalPrice(service))} & Book Now` : 'Confirm Instant Booking'}
 							<ArrowRight size={18} />
 						{/if}
 					</button>
 
 					<p class="text-[11px] text-neutral-500 dark:text-neutral-400 flex items-center justify-center gap-1.5 text-center">
 						<ShieldCheck size={14} class="text-emerald-500 shrink-0" />
-						Free cancellation up to 2 hours before the slot
+						{cancellationText(service.policy)}
 					</p>
 				</aside>
 			</div>
