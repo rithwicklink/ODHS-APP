@@ -14,18 +14,26 @@
 		ArrowRight,
 		KeyRound
 	} from 'lucide-svelte';
-	import { booking, type BookedOrder, type PaymentMethod } from '../../../lib/state/booking.svelte';
-	import { servicesData } from '../../../lib/data/services';
+	import { goto } from '$app/navigation';
+	import { formatPrice } from '#lib/api/catalogue.ts';
+	import { booking, type BookedOrder, type PaymentMethod } from '#lib/state/booking.svelte.ts';
 
-	// Fallback to first service if someone visits /confirm directly
-	const service = $derived(booking.draft.service ?? servicesData[0]);
+	// Nothing to confirm without a chosen service and slot (e.g. opening /confirm directly).
+	const service = $derived(booking.draft.service);
+	$effect(() => {
+		if (!confirmedOrder && (!booking.draft.service || !booking.draft.timeSlot)) {
+			goto(booking.draft.service ? `/slot-select?service=${booking.draft.service.id}` : '/services', {
+				replaceState: true
+			});
+		}
+	});
 	let paymentMethod = $state<PaymentMethod>(booking.draft.paymentMethod || 'pay_after');
 	let isProcessing = $state(false);
 	let confirmedOrder = $state<BookedOrder | null>(null);
 
 	function handleConfirmBooking() {
+		if (!service) return;
 		isProcessing = true;
-		booking.draft.service = service;
 		booking.draft.paymentMethod = paymentMethod;
 
 		// Simulated instant booking confirmation
@@ -88,7 +96,7 @@
 				</div>
 				<div class="flex justify-between pt-2 border-t border-black/5 dark:border-white/10">
 					<span class="text-neutral-500">Payment ({confirmedOrder.paymentStatus})</span>
-					<span class="text-base font-black text-neutral-900 dark:text-white">₹{confirmedOrder.service.price}</span>
+					<span class="text-base font-black text-neutral-900 dark:text-white">{formatPrice(confirmedOrder.service.price)}</span>
 				</div>
 			</div>
 
@@ -107,7 +115,7 @@
 				</a>
 			</div>
 		</div>
-	{:else}
+	{:else if service}
 		<!-- REVIEW & PAYMENT SELECTION STATE -->
 		<div in:fade={{ duration: 200 }} class="space-y-8">
 			<div class="space-y-3">
@@ -147,7 +155,7 @@
 								<Calendar size={18} class="text-amber-500 shrink-0 mt-0.5" />
 								<div>
 									<span class="text-[11px] font-bold text-neutral-400 block">Date</span>
-									<span class="font-bold">{booking.draft.date || 'Today'}</span>
+									<span class="font-bold">{booking.draft.date}</span>
 								</div>
 							</div>
 
@@ -155,7 +163,7 @@
 								<Clock size={18} class="text-blue-500 shrink-0 mt-0.5" />
 								<div>
 									<span class="text-[11px] font-bold text-neutral-400 block">Time Slot</span>
-									<span class="font-bold">{booking.draft.timeSlot || '09:00 AM - 11:00 AM'}</span>
+									<span class="font-bold">{booking.draft.timeSlot}</span>
 								</div>
 							</div>
 
@@ -234,7 +242,7 @@
 					<div class="space-y-3 text-sm font-medium pb-4 border-b border-black/5 dark:border-white/10">
 						<div class="flex justify-between">
 							<span class="text-neutral-500">Service Charge</span>
-							<span class="font-bold">₹{service.price}</span>
+							<span class="font-bold">{formatPrice(service.price)}</span>
 						</div>
 						<div class="flex justify-between">
 							<span class="text-neutral-500">Visiting & Platform Fee</span>
@@ -245,7 +253,7 @@
 					<div class="flex items-center justify-between">
 						<div>
 							<span class="text-xs font-bold text-neutral-400 block uppercase">Total Amount</span>
-							<span class="text-3xl font-black">₹{service.price}</span>
+							<span class="text-3xl font-black">{formatPrice(service.price)}</span>
 						</div>
 						<span class="px-3 py-1 rounded-full text-xs font-bold bg-black/5 dark:bg-white/10">
 							{paymentMethod === 'pay_now' ? 'Paying Now' : 'Pay After Service'}
@@ -260,7 +268,7 @@
 						{#if isProcessing}
 							Confirming Booking...
 						{:else}
-							{paymentMethod === 'pay_now' ? `Pay ₹${service.price} & Book Now` : 'Confirm Instant Booking'}
+							{paymentMethod === 'pay_now' ? `Pay ${formatPrice(service.price)} & Book Now` : 'Confirm Instant Booking'}
 							<ArrowRight size={18} />
 						{/if}
 					</button>

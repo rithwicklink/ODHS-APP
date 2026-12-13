@@ -1,11 +1,16 @@
-import { servicesData, type ServiceItem } from '../../lib/data/services';
+// Bookings are not saved to the API yet (next step); the draft and history live in memory.
+import type { ServiceItem } from '#lib/api/catalogue.ts';
 
 export type PaymentMethod = 'pay_now' | 'pay_after';
 
 export interface BookingDraft {
 	service: ServiceItem | null;
+	/** Display text, e.g. 'Dec 14, 2026' */
 	date: string;
+	/** YYYY-MM-DD */
+	dateIso: string;
 	timeSlot: string;
+	timeSlotId: number | null;
 	locationType: 'Home' | 'Office' | 'Other';
 	address: string;
 	notes: string;
@@ -31,30 +36,16 @@ class BookingStore {
 	draft = $state<BookingDraft>({
 		service: null,
 		date: '',
+		dateIso: '',
 		timeSlot: '',
+		timeSlotId: null,
 		locationType: 'Home',
 		address: 'Mavoor Road, Kozhikode',
 		notes: '',
 		paymentMethod: 'pay_after'
 	});
 
-	// Pre-populated with sample history so /history has data immediately
-	history = $state<BookedOrder[]>([
-		{
-			id: 'KC-8492',
-			service: servicesData[0],
-			date: 'Nov 18, 2026',
-			timeSlot: '10:00 AM - 12:00 PM',
-			locationType: 'Home',
-			address: 'Nadakkavu, Kozhikode',
-			notes: 'Outdoor unit is on the 2nd floor balcony.',
-			paymentMethod: 'pay_now',
-			paymentStatus: 'Paid',
-			status: 'Completed',
-			otp: '4821',
-			bookedAt: 'Nov 17, 2026'
-		}
-	]);
+	history = $state<BookedOrder[]>([]);
 
 	selectService(service: ServiceItem) {
 		this.draft.service = service;

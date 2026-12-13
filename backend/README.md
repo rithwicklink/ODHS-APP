@@ -3,7 +3,7 @@
 Backend for the Need customer web app and partner app. It uses the PostgreSQL
 schema in [`db/`](db/README.md).
 
-So far only **authentication** is implemented.
+Implemented so far: **sign-in**, **profile & addresses**, and the **service catalogue**.
 
 ## Run locally
 
@@ -14,6 +14,7 @@ source .venv/bin/activate              # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
 cp .env.example .env                   # then fill in the values
 python db/migrate.py --seed           # create the tables (uses DATABASE_URL)
+python db/migrate.py --demo           # optional: 8 demo services to browse (development only)
 uvicorn app.main:create_app --factory --reload
 ```
 
@@ -53,6 +54,19 @@ number with `PATCH /v1/me {"phone": ...}`. It is stored unverified (`phoneVerifi
 It becomes verified when that number signs in with an OTP or uses `/v1/me/phone/verify`.
 Proving a number with a code wins: an account that only typed the number in loses it
 (and is asked for a number again at setup).
+
+## Catalogue endpoints (public, no sign-in)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/v1/categories?city=kozhikode` | Categories with the number of services in the city |
+| GET | `/v1/cities/{city}/services` | Services customers can book. Query: `category` (code), `q` (search), `availableToday`, `providerType` (`agency`/`individual`), `locality` (id of the provider's base locality), `sort` (`rating`, `popular`, `price_asc`, `price_desc`), `limit` (max 50), `offset`. Returns `{items, total, limit, offset}` |
+| GET | `/v1/services/{slug}` | One service with its provider |
+| GET | `/v1/time-slots?city=kozhikode&date=YYYY-MM-DD` | Slots for a date (default today, city time). Today: started slots are `available: false`; Express is today only, until the last slot ends. Up to 30 days ahead. |
+
+Only active services from **verified** partners in **live** cities are listed.
+Until partners can register, `python db/migrate.py --demo` loads 8 demo partners
+and services (`db/demo/`); it refuses to run when `ENVIRONMENT=production`.
 
 ## Profile and address endpoints
 
