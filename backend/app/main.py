@@ -5,6 +5,9 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -15,12 +18,30 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.auth.google import GoogleOAuthClient
 from app.auth.router import router as auth_router
 from app.auth.sms import SmsSender, build_sms_sender
+from app.bookings.router import partner_router as partner_jobs_router
+from app.bookings.router import router as bookings_router
+from app.bookings.service import expire_offers
 from app.catalogue.router import router as catalogue_router
 from app.config import API_PREFIX, Settings
 from app.db import open_pool
 from app.errors import register_error_handlers
 from app.me.router import cities_router
 from app.me.router import router as me_router
+
+log = logging.getLogger("need.api")
+
+
+async def _expire_offers_forever(app: FastAPI, every_seconds: int) -> None:
+    """Decline bookings whose partner did not answer in time (also checked on every booking read)."""
+    while True:
+        await asyncio.sleep(every_seconds)
+        try:
+            async with app.state.pool.connection() as conn:
+                cancelled = await expire_offers(conn)
+            if cancelled:
+                log.info("declined %s unanswered booking(s)", cancelled)
+        except Exception:  # keep the loop alive; the next round tries again
+            log.exception("expiring booking offers failed")
 
 
 def create_app(
@@ -44,9 +65,18 @@ def create_app(
                 http=http,
             )
             app.state.sms = sms or build_sms_sender(settings.sms_provider)
+            expiry = (
+                asyncio.create_task(_expire_offers_forever(app, settings.offer_expiry_interval_seconds))
+                if settings.offer_expiry_interval_seconds
+                else None
+            )
             try:
                 yield
             finally:
+                if expiry:
+                    expiry.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await expiry
                 await app.state.pool.close()
 
     app = FastAPI(
@@ -69,4 +99,6 @@ def create_app(
     app.include_router(me_router, prefix=API_PREFIX)
     app.include_router(cities_router, prefix=API_PREFIX)
     app.include_router(catalogue_router, prefix=API_PREFIX)
+    app.include_router(bookings_router, prefix=API_PREFIX)
+    app.include_router(partner_jobs_router, prefix=API_PREFIX)
     return app

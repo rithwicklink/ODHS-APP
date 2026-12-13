@@ -78,6 +78,7 @@ def make_settings(database_url: str, **overrides) -> Settings:
         jwt_signing_key="test-signing-key-" + "x" * 32,
         hash_pepper="test-pepper-" + "y" * 32,
         cors_origins=["https://need.test"],
+        offer_expiry_interval_seconds=0,  # tests call expire_offers themselves
     )
     values.update(overrides)
     return Settings(_env_file=None, **values)

@@ -7,13 +7,18 @@
 	import { quintOut } from 'svelte/easing';
 	import { Sun, Moon, History, LogOut, User } from 'lucide-svelte';
 	import { onMount } from 'svelte';
-	import { booking } from '../../lib/state/booking.svelte';
+	import { booking } from '#lib/state/booking.svelte.ts';
 
 	let { children } = $props();
 	let isDark = $state(false);
 
 	onMount(() => {
 		isDark = document.documentElement.classList.contains('dark');
+	});
+
+	// Dot on the History icon while there are upcoming bookings.
+	$effect(() => {
+		if (session.status === 'signed_in') booking.refreshUpcoming();
 	});
 
 	function toggleTheme() {
@@ -83,7 +88,7 @@
 					title="Booking History"
 				>
 					<History size={18} />
-					{#if booking.history.length > 0}
+					{#if booking.upcomingCount > 0}
 						<span class="absolute top-1.5 right-1.5 w-2 h-2 bg-amber-500 rounded-full"></span>
 					{/if}
 				</a>

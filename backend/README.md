@@ -3,7 +3,8 @@
 Backend for the Need customer web app and partner app. It uses the PostgreSQL
 schema in [`db/`](db/README.md).
 
-Implemented so far: **sign-in**, **profile & addresses**, and the **service catalogue**.
+Implemented so far: **sign-in**, **profile & addresses**, the **service catalogue** and **bookings**
+(customer booking + partner accept/decline/start/complete).
 
 ## Run locally
 
@@ -74,8 +75,8 @@ Rules behind these answers:
 - **`availableToday`** on a service is true when the service takes same-day
   bookings and at least one of today's slots has not started and still has room.
 - **`policy`** (every service item): the city's `visitingFee`, `platformFee` and
-  `freeCancellationHours` (columns on `cities`, migration 035). The cancellation
-  rule is enforced once the bookings API adds cancelling.
+  `freeCancellationHours` (columns on `cities`, migration 035). Fees are ₹0 for now
+  and are copied onto each booking when it is made.
 - **Photos** live in `service_photos` (migration 035). Partners will upload them from
   the partner app once file storage is chosen; until then services show no photos.
 
@@ -84,6 +85,50 @@ Until partners can register, `python db/migrate.py --demo` loads demo data (`db/
 8 partners with 13 services, the areas each one serves, and demo customers with
 completed past bookings and reviews (so ratings come from real reviews). It refuses to
 run when `ENVIRONMENT=production`.
+
+## Booking endpoints
+
+All need `Authorization: Bearer <accessToken>`.
+
+Customer (web app):
+
+| Method | Path | What it does |
+|---|---|---|
+| POST | `/v1/bookings` | Book: `{serviceId (slug), date, timeSlotId, addressId, notes?, paymentMethod: "pay_after" \| "pay_now"}`. Returns the booking with its `code` (e.g. `KC-1001`), `startOtp` and `respondBy` |
+| GET | `/v1/bookings?view=upcoming\|past&limit=20&offset=0` | My bookings. Upcoming = waiting, confirmed, in progress; past = completed and cancelled |
+| GET | `/v1/bookings/{code}` | One booking with its status history (`events`) |
+| POST | `/v1/bookings/{code}/cancel` | Cancel (`{reason?}`) while waiting or confirmed |
+
+Partner (partner app; signed in with OTP and `app: "partner_app"`, verified partners only):
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/v1/partner/jobs?tab=new\|upcoming\|completed\|cancelled` | Jobs. New jobs show the customer's first name and area only |
+| GET | `/v1/partner/jobs/{code}` | One job. Full name, phone and address appear once accepted |
+| POST | `/v1/partner/jobs/{code}/accept` | Accept (`{memberId?}` to assign an agency team member) |
+| POST | `/v1/partner/jobs/{code}/decline` | Decline (`{reason?}`); the customer sees "Declined by provider" |
+| POST | `/v1/partner/jobs/{code}/start` | Start with the customer's 4-digit code (`{code}`) |
+| POST | `/v1/partner/jobs/{code}/complete` | Mark done; "pay after service" becomes collected |
+
+Rules:
+
+- **Provider must answer in 15 minutes** (per city: `cities.offer_timeout_minutes`), or
+  before the slot starts if that is sooner. If not, the booking is cancelled as
+  "Provider didn't respond" (`cancelCode: "no_response"`). A background check runs every
+  minute (`OFFER_EXPIRY_INTERVAL_SECONDS`, 0 turns it off) and every read checks too.
+- **Booking checks:** your phone number must be saved, the address must be yours and in
+  an area the provider serves (`area_not_served`), and the slot must still be open
+  (`slot_unavailable` with a `reason`: past, full, …). The same slot capacity as the
+  catalogue applies, so two people can't book the last place.
+- **Cancelling:** free any time while waiting. Once confirmed it is still allowed inside
+  the free-cancellation window but marked `lateCancellation: true` (no fee yet).
+- **Pay now** is a placeholder: the booking is saved with `paymentStatus: "pending"`
+  (shown as unpaid). Pay after service is `pay_after_service`, then `collected`.
+- **Start code:** 5 wrong tries lock it (`start_code_locked`); jobs can't start before
+  their date (`too_early`).
+- Every status change is logged in `booking_events` with who did it (customer,
+  partner or system). Migration 036 adds the fee columns, `cancel_code`,
+  `late_cancellation`, the `KC-1001…` code sequence and the respond time.
 
 ## Profile and address endpoints
 
@@ -138,4 +183,6 @@ Every error has the same shape:
 - **Real SMS sending.** Only the development console sender exists. Production
   won't start with it; add a provider (e.g. MSG91 after DLT registration) in
   `app/auth/sms.py`.
-- **The other endpoint groups** from the API plan.
+- **Online payment.** Pay now only saves the booking as unpaid.
+- **Partner app screens** for jobs (the API above is ready).
+- **The other endpoint groups** from the API plan (reviews posting, admin, …).
