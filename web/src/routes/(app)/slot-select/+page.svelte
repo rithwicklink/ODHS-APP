@@ -12,6 +12,7 @@
 		Home,
 		Briefcase,
 		Building,
+		Plus,
 		Star,
 		Zap,
 		FileText,
@@ -25,15 +26,18 @@
 		isoDate,
 		listServiceTimeSlots,
 		totalPrice,
+		type ServiceDetail,
 		type ServiceItem,
 		type TimeSlot
 	} from '#lib/api/catalogue.ts';
+	import { addressSummary, listAddresses, type Address } from '#lib/api/me.ts';
+	import { onMount } from 'svelte';
 	import { booking } from '#lib/state/booking.svelte.ts';
 
 	// The service comes from ?service=<slug>, else from the booking draft.
 	const serviceSlug = page.url.searchParams.get('service') ?? booking.draft.service?.id ?? null;
 
-	let selectedService = $state<ServiceItem | null>(
+	let selectedService = $state<ServiceItem | ServiceDetail | null>(
 		booking.draft.service && booking.draft.service.id === serviceSlug ? booking.draft.service : null
 	);
 	let serviceError = $state('');
@@ -114,11 +118,45 @@
 		full: 'Full'
 	};
 
-	let locationType = $state<'Home' | 'Office' | 'Other'>(booking.draft.locationType);
-	let address = $state(booking.draft.address);
+	// Where: one of the saved addresses (added on the profile page).
+	let addresses = $state<Address[]>([]);
+	let addressesLoading = $state(true);
+	let addressesError = $state('');
+	let selectedAddressId = $state<string | null>(booking.draft.addressId);
 	let notes = $state(booking.draft.notes);
 
-	const canContinue = $derived(!!selectedService && !!selectedSlot && address.trim().length > 0);
+	/** Localities this provider works in (known once the full service has loaded). */
+	const servedAreas = $derived(
+		selectedService && 'provider' in selectedService
+			? new Set(selectedService.provider.serviceAreas.map((a) => a.id))
+			: null
+	);
+	const isServed = (a: Address) => !servedAreas || (a.localityId !== null && servedAreas.has(a.localityId));
+	const selectedAddress = $derived(addresses.find((a) => a.id === selectedAddressId) ?? null);
+
+	onMount(async () => {
+		try {
+			addresses = await listAddresses();
+		} catch (e) {
+			addressesError = errorMessage(e);
+		} finally {
+			addressesLoading = false;
+		}
+	});
+
+	// Pick the default address (or the first one the provider serves) when nothing usable is chosen.
+	$effect(() => {
+		if (addressesLoading || (selectedAddress && isServed(selectedAddress))) return;
+		const pick = addresses.find((a) => a.isDefault && isServed(a)) ?? addresses.find(isServed);
+		selectedAddressId = pick?.id ?? null;
+	});
+
+	const TYPE_ICON = { home: Home, office: Briefcase, other: Building };
+	const TYPE_LABEL = { home: 'Home', office: 'Office', other: 'Other' };
+
+	const canContinue = $derived(
+		!!selectedService && !!selectedSlot && !!selectedAddress && isServed(selectedAddress)
+	);
 
 	function handleProceedToConfirm() {
 		if (!selectedService || !selectedSlot) return;
@@ -129,8 +167,8 @@
 			dateIso: selectedDate.iso,
 			timeSlot: selectedSlot.label,
 			timeSlotId: selectedSlot.id,
-			locationType,
-			address,
+			addressId: selectedAddress!.id,
+			addressText: `${TYPE_LABEL[selectedAddress!.locationType]}: ${addressSummary(selectedAddress!)}`,
 			notes
 		};
 		goto('/confirm');
@@ -266,32 +304,58 @@
 					</div>
 				</div>
 
-				<!-- Address Type Pills -->
-				<div class="flex gap-2 w-fit">
-					{#each [
-						{ id: 'Home', icon: Home },
-						{ id: 'Office', icon: Briefcase },
-						{ id: 'Other', icon: Building }
-					] as loc}
-						{@const Icon = loc.icon}
-						<button
-							onclick={() => (locationType = loc.id as 'Home' | 'Office' | 'Other')}
-							class="px-4 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer {locationType === loc.id
-								? 'bg-black text-white dark:bg-white dark:text-black'
-								: 'bg-black/5 dark:bg-white/5 text-neutral-500 hover:text-black dark:hover:text-white'}"
+				<!-- Saved addresses -->
+				{#if addressesLoading}
+					<p class="text-sm font-semibold text-neutral-500 inline-flex items-center gap-2">
+						<LoaderCircle size={14} class="animate-spin" /> Loading your addresses…
+					</p>
+				{:else if addressesError}
+					<p role="alert" class="text-sm font-semibold text-red-600 dark:text-red-400">{addressesError}</p>
+				{:else}
+					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup" aria-label="Service address">
+						{#each addresses as a (a.id)}
+							{@const Icon = TYPE_ICON[a.locationType]}
+							{@const served = isServed(a)}
+							{@const isSelected = selectedAddressId === a.id}
+							<button
+								role="radio"
+								aria-checked={isSelected}
+								disabled={!served}
+								onclick={() => (selectedAddressId = a.id)}
+								class="p-4 rounded-2xl border text-left transition-all flex items-start gap-3 disabled:opacity-50 disabled:cursor-not-allowed {isSelected
+									? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white shadow-md'
+									: 'bg-black/[0.03] dark:bg-white/[0.04] border-transparent enabled:hover:border-neutral-300 dark:enabled:hover:border-neutral-700 cursor-pointer'}"
+							>
+								<Icon size={18} class="shrink-0 mt-0.5" />
+								<span class="min-w-0">
+									<span class="flex items-center gap-2 text-sm font-extrabold">
+										{a.label || TYPE_LABEL[a.locationType]}
+										{#if a.isDefault}<span class="text-[10px] font-bold uppercase opacity-60">Default</span>{/if}
+									</span>
+									<span class="block text-xs font-medium opacity-75 mt-0.5">{addressSummary(a)}</span>
+									{#if !served}
+										<span class="block text-[11px] font-bold mt-1 text-red-600 dark:text-red-400">
+											This provider doesn't work in {a.localityName ?? 'this area'}
+										</span>
+									{/if}
+								</span>
+							</button>
+						{/each}
+						<a
+							href="/profile"
+							class="p-4 rounded-2xl border border-dashed border-black/15 dark:border-white/15 text-sm font-bold text-neutral-500 hover:text-black dark:hover:text-white flex items-center justify-center gap-2"
 						>
-							<Icon size={14} /> {loc.id}
-						</button>
-					{/each}
-				</div>
+							<Plus size={16} /> Add or edit addresses
+						</a>
+					</div>
+					{#if addresses.length > 0 && !addresses.some(isServed)}
+						<p class="text-xs font-semibold text-red-600 dark:text-red-400">
+							This provider doesn't serve any of your saved areas. Add an address in an area they cover, or choose another provider.
+						</p>
+					{/if}
+				{/if}
 
 				<div class="space-y-3">
-					<input
-						type="text"
-						bind:value={address}
-						placeholder="House/Flat No, Landmark, Area in Kozhikode..."
-						class="w-full px-4 py-3.5 rounded-2xl bg-black/[0.04] dark:bg-white/[0.05] border border-black/10 dark:border-white/10 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-black dark:focus:ring-white"
-					/>
 					<div class="flex items-start gap-2.5 px-4 py-3 rounded-2xl bg-black/[0.04] dark:bg-white/[0.05] border border-black/10 dark:border-white/10">
 						<FileText size={16} class="text-neutral-400 mt-1 shrink-0" />
 						<textarea
@@ -347,8 +411,10 @@
 						<span class="font-bold text-neutral-900 dark:text-white">{selectedService.duration}</span>
 					</div>
 					<div class="flex justify-between">
-						<span class="text-neutral-500">Location</span>
-						<span class="font-bold text-neutral-900 dark:text-white">{locationType}</span>
+						<span class="text-neutral-500">Address</span>
+						<span class="font-bold text-neutral-900 dark:text-white text-right">
+							{selectedAddress ? selectedAddress.label || TYPE_LABEL[selectedAddress.locationType] : 'Not chosen'}
+						</span>
 					</div>
 				</div>
 

@@ -1,7 +1,11 @@
-// Bookings are not saved to the API yet (next step); the draft and history live in memory.
+// The booking being put together (service -> slot -> confirm) and how many
+// upcoming bookings the customer has (for the dot on the History icon).
+// Bookings themselves are saved by the API (src/lib/api/bookings.ts).
 import type { ServiceItem } from '#lib/api/catalogue.ts';
+import type { PaymentMethod } from '#lib/api/bookings.ts';
+import { listBookings } from '#lib/api/bookings.ts';
 
-export type PaymentMethod = 'pay_now' | 'pay_after';
+export type { PaymentMethod };
 
 export interface BookingDraft {
 	service: ServiceItem | null;
@@ -11,70 +15,51 @@ export interface BookingDraft {
 	dateIso: string;
 	timeSlot: string;
 	timeSlotId: number | null;
-	locationType: 'Home' | 'Office' | 'Other';
-	address: string;
+	/** One of the customer's saved addresses. */
+	addressId: string | null;
+	/** Shown on the confirm page, e.g. 'Home: 12/A, Rose Villa, Nadakkavu' */
+	addressText: string;
 	notes: string;
 	paymentMethod: PaymentMethod;
 }
 
-export interface BookedOrder {
-	id: string;
-	service: ServiceItem;
-	date: string;
-	timeSlot: string;
-	locationType: 'Home' | 'Office' | 'Other';
-	address: string;
-	notes: string;
-	paymentMethod: PaymentMethod;
-	paymentStatus: 'Paid' | 'Pay After Service';
-	status: 'Confirmed' | 'Completed' | 'Cancelled';
-	otp: string;
-	bookedAt: string;
-}
+const EMPTY: BookingDraft = {
+	service: null,
+	date: '',
+	dateIso: '',
+	timeSlot: '',
+	timeSlotId: null,
+	addressId: null,
+	addressText: '',
+	notes: '',
+	paymentMethod: 'pay_after'
+};
 
 class BookingStore {
-	draft = $state<BookingDraft>({
-		service: null,
-		date: '',
-		dateIso: '',
-		timeSlot: '',
-		timeSlotId: null,
-		locationType: 'Home',
-		address: 'Mavoor Road, Kozhikode',
-		notes: '',
-		paymentMethod: 'pay_after'
-	});
+	draft = $state<BookingDraft>({ ...EMPTY });
 
-	history = $state<BookedOrder[]>([]);
+	/** Upcoming bookings (waiting, confirmed or in progress). */
+	upcomingCount = $state(0);
 
 	selectService(service: ServiceItem) {
-		this.draft.service = service;
+		if (this.draft.service?.id !== service.id) {
+			this.draft = { ...this.draft, service, timeSlotId: null, timeSlot: '' };
+		} else {
+			this.draft.service = service;
+		}
 	}
 
-	confirmBooking(): BookedOrder | null {
-		if (!this.draft.service) return null;
+	/** After a booking is saved: start the next one fresh (keep the address). */
+	reset() {
+		this.draft = { ...EMPTY, addressId: this.draft.addressId, addressText: this.draft.addressText };
+	}
 
-		const newOrder: BookedOrder = {
-			id: `KC-${Math.floor(1000 + Math.random() * 9000)}`,
-			service: this.draft.service,
-			date: this.draft.date,
-			timeSlot: this.draft.timeSlot,
-			locationType: this.draft.locationType,
-			address: this.draft.address,
-			notes: this.draft.notes,
-			paymentMethod: this.draft.paymentMethod,
-			paymentStatus: this.draft.paymentMethod === 'pay_now' ? 'Paid' : 'Pay After Service',
-			status: 'Confirmed',
-			otp: String(Math.floor(1000 + Math.random() * 9000)),
-			bookedAt: new Date().toLocaleDateString('en-IN', {
-				month: 'short',
-				day: 'numeric',
-				year: 'numeric'
-			})
-		};
-
-		this.history = [newOrder, ...this.history];
-		return newOrder;
+	async refreshUpcoming() {
+		try {
+			this.upcomingCount = (await listBookings('upcoming', 1)).total;
+		} catch {
+			// not signed in or offline: keep the last value
+		}
 	}
 }
 

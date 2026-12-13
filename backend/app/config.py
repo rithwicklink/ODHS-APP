@@ -70,6 +70,9 @@ class Settings(BaseSettings):
     # Env var example (JSON): CORS_ORIGINS=["http://localhost:5173"]
     cors_origins: list[str] = Field(default_factory=list)
 
+    # How often the API declines bookings a partner did not answer in time (0 = never; tests).
+    offer_expiry_interval_seconds: int = Field(default=60, ge=0)
+
     refresh_cookie_name: str = "need_refresh"
     cookie_secure: bool = True               # set false only for http://localhost
     cookie_domain: str | None = None

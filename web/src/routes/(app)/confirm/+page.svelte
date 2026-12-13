@@ -12,35 +12,62 @@
 		ShieldCheck,
 		FileText,
 		ArrowRight,
-		KeyRound
+		KeyRound,
+		Hourglass
 	} from 'lucide-svelte';
 	import { goto } from '$app/navigation';
+	import { ApiError, errorMessage } from '#lib/api/client.ts';
 	import { cancellationText, formatPrice, totalPrice } from '#lib/api/catalogue.ts';
-	import { booking, type BookedOrder, type PaymentMethod } from '#lib/state/booking.svelte.ts';
+	import {
+		createBooking,
+		formatDate,
+		formatTime,
+		paymentLabel,
+		type BookingDetail,
+		type PaymentMethod
+	} from '#lib/api/bookings.ts';
+	import { booking } from '#lib/state/booking.svelte.ts';
 
-	// Nothing to confirm without a chosen service and slot (e.g. opening /confirm directly).
+	let confirmedOrder = $state<BookingDetail | null>(null);
+
+	// Nothing to confirm without a chosen service, slot and address (e.g. opening /confirm directly).
 	const service = $derived(booking.draft.service);
 	$effect(() => {
-		if (!confirmedOrder && (!booking.draft.service || !booking.draft.timeSlot)) {
-			goto(booking.draft.service ? `/slot-select?service=${booking.draft.service.id}` : '/services', {
-				replaceState: true
-			});
+		if (confirmedOrder) return;
+		const d = booking.draft;
+		if (!d.service || !d.timeSlotId || !d.addressId || !d.dateIso) {
+			goto(d.service ? `/slot-select?service=${d.service.id}` : '/services', { replaceState: true });
 		}
 	});
 	let paymentMethod = $state<PaymentMethod>(booking.draft.paymentMethod || 'pay_after');
 	let isProcessing = $state(false);
-	let confirmedOrder = $state<BookedOrder | null>(null);
+	let errorText = $state('');
+	/** The slot was taken or closed meanwhile: offer to pick another. */
+	let slotGone = $state(false);
 
-	function handleConfirmBooking() {
-		if (!service) return;
+	async function handleConfirmBooking() {
+		const d = booking.draft;
+		if (!d.service || !d.timeSlotId || !d.addressId) return;
 		isProcessing = true;
-		booking.draft.paymentMethod = paymentMethod;
-
-		// Simulated instant booking confirmation
-		setTimeout(() => {
-			confirmedOrder = booking.confirmBooking();
+		errorText = '';
+		slotGone = false;
+		try {
+			confirmedOrder = await createBooking({
+				serviceId: d.service.id,
+				date: d.dateIso,
+				timeSlotId: d.timeSlotId,
+				addressId: d.addressId,
+				notes: d.notes,
+				paymentMethod
+			});
+			booking.reset();
+			booking.refreshUpcoming();
+		} catch (e) {
+			errorText = errorMessage(e);
+			slotGone = e instanceof ApiError && e.code === 'slot_unavailable';
+		} finally {
 			isProcessing = false;
-		}, 600);
+		}
 	}
 </script>
 
@@ -57,13 +84,19 @@
 
 			<div class="space-y-2">
 				<span class="px-4 py-1.5 rounded-full text-xs font-extrabold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-					Booking Confirmed • {confirmedOrder.id}
+					Booking sent • {confirmedOrder.code}
 				</span>
 				<h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight">
-					You’re all set!
+					Request sent!
 				</h1>
 				<p class="text-sm text-neutral-500 dark:text-neutral-400 max-w-md mx-auto">
-					<strong>{confirmedOrder.service.providerName}</strong> has received your request and will arrive during your chosen slot.
+					<strong>{confirmedOrder.provider.name}</strong> has received your booking.
+					{#if confirmedOrder.respondBy}
+						They’ll accept it by <strong>{formatTime(confirmedOrder.respondBy)}</strong>; if they don’t, it’s cancelled automatically and you can book someone else.
+					{/if}
+				</p>
+				<p class="inline-flex items-center gap-1.5 text-xs font-bold text-amber-600 dark:text-amber-400">
+					<Hourglass size={14} /> Waiting for the provider to accept
 				</p>
 			</div>
 
@@ -73,7 +106,7 @@
 					<KeyRound size={14} /> Service Start OTP
 				</div>
 				<div class="text-4xl font-black tracking-[0.35em] pl-3">
-					{confirmedOrder.otp}
+					{confirmedOrder.startOtp}
 				</div>
 				<p class="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
 					Share this code with the professional when they arrive
@@ -84,19 +117,21 @@
 			<div class="max-w-lg mx-auto rounded-3xl p-5 bg-black/[0.03] dark:bg-white/[0.04] border border-black/5 dark:border-white/10 text-left space-y-2.5 text-xs font-semibold">
 				<div class="flex justify-between">
 					<span class="text-neutral-500">Service</span>
-					<span class="font-bold text-neutral-900 dark:text-white">{confirmedOrder.service.name}</span>
+					<span class="font-bold text-neutral-900 dark:text-white text-right">{confirmedOrder.service.name}</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-neutral-500">Schedule</span>
-					<span class="font-bold text-neutral-900 dark:text-white">{confirmedOrder.date} • {confirmedOrder.timeSlot}</span>
+					<span class="font-bold text-neutral-900 dark:text-white text-right">
+						{formatDate(confirmedOrder.scheduledDate)} • {confirmedOrder.timeSlot.label}
+					</span>
 				</div>
 				<div class="flex justify-between">
-					<span class="text-neutral-500">Address ({confirmedOrder.locationType})</span>
-					<span class="font-bold text-neutral-900 dark:text-white">{confirmedOrder.address}</span>
+					<span class="text-neutral-500 shrink-0 pr-3">Address</span>
+					<span class="font-bold text-neutral-900 dark:text-white text-right">{confirmedOrder.address.text}</span>
 				</div>
 				<div class="flex justify-between pt-2 border-t border-black/5 dark:border-white/10">
-					<span class="text-neutral-500">Payment ({confirmedOrder.paymentStatus})</span>
-					<span class="text-base font-black text-neutral-900 dark:text-white">{formatPrice(confirmedOrder.service.price)}</span>
+					<span class="text-neutral-500">{paymentLabel(confirmedOrder)}</span>
+					<span class="text-base font-black text-neutral-900 dark:text-white">{formatPrice(confirmedOrder.price.total)}</span>
 				</div>
 			</div>
 
@@ -105,7 +140,7 @@
 					href="/history"
 					class="w-full sm:w-auto px-8 py-4 rounded-2xl bg-black dark:bg-white text-white dark:text-black font-extrabold text-sm flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-95 transition-all shadow-lg"
 				>
-					View Booking History <ArrowRight size={17} />
+					View My Bookings <ArrowRight size={17} />
 				</a>
 				<a
 					href="/dashboard"
@@ -170,10 +205,8 @@
 							<div class="sm:col-span-2 flex items-start gap-3 p-3.5 rounded-2xl bg-black/[0.02] dark:bg-white/[0.03] border border-black/5 dark:border-white/5">
 								<MapPin size={18} class="text-emerald-500 shrink-0 mt-0.5" />
 								<div>
-									<span class="text-[11px] font-bold text-neutral-400 block">
-										Address ({booking.draft.locationType})
-									</span>
-									<span class="font-bold">{booking.draft.address}</span>
+									<span class="text-[11px] font-bold text-neutral-400 block">Address</span>
+									<span class="font-bold">{booking.draft.addressText}</span>
 								</div>
 							</div>
 
@@ -228,7 +261,7 @@
 								</div>
 								<div class="font-extrabold text-base">Pay Now</div>
 								<p class="text-xs opacity-75 leading-relaxed">
-									Complete payment right now via UPI, GPay, PhonePe, or Card.
+									Online payment (UPI, cards) is coming soon. For now the booking is saved as unpaid and you can pay the professional.
 								</p>
 							</button>
 						</div>
@@ -274,15 +307,24 @@
 						</span>
 					</div>
 
+					{#if errorText}
+						<div role="alert" class="px-4 py-3 rounded-2xl bg-red-500/10 border border-red-500/20 text-sm font-semibold text-red-600 dark:text-red-400 space-y-1">
+							<p>{errorText}</p>
+							{#if slotGone}
+								<a href="/slot-select?service={service.id}" class="underline font-bold">Pick another time</a>
+							{/if}
+						</div>
+					{/if}
+
 					<button
 						onclick={handleConfirmBooking}
 						disabled={isProcessing}
 						class="w-full py-4 rounded-2xl bg-black dark:bg-white text-white dark:text-black font-extrabold text-sm flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-95 disabled:opacity-50 transition-all shadow-lg cursor-pointer"
 					>
 						{#if isProcessing}
-							Confirming Booking...
+							Sending booking...
 						{:else}
-							{paymentMethod === 'pay_now' ? `Pay ${formatPrice(totalPrice(service))} & Book Now` : 'Confirm Instant Booking'}
+							{paymentMethod === 'pay_now' ? `Book Now (${formatPrice(totalPrice(service))}, unpaid)` : 'Confirm Booking'}
 							<ArrowRight size={18} />
 						{/if}
 					</button>

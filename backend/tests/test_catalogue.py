@@ -71,7 +71,7 @@ def add_booking(db, slug, day, slot_label, *, customer_id, status="searching"):
         INSERT INTO bookings (code, customer_id, service_id, partner_id, service_name, category_id, amount,
                               scheduled_date, time_slot_id, address_text, city_id, contact_phone,
                               payment_method, payment_status, status, start_otp,
-                              accepted_at, started_at, completed_at, cancelled_at, cancelled_by)
+                              accepted_at, started_at, completed_at, cancelled_at, cancelled_by, cancel_code)
         SELECT 'KC-' || (10000 + (SELECT count(*) FROM bookings)), u.id, s.id,
                CASE WHEN %(status)s IN ('accepted', 'completed') THEN s.partner_id END,
                s.name, s.category_id, s.price, %(day)s, t.id, 'Test address', p.city_id, u.phone,
@@ -80,7 +80,8 @@ def add_booking(db, slug, day, slot_label, *, customer_id, status="searching"):
                CASE WHEN %(status)s IN ('accepted', 'completed') THEN now() END,
                CASE WHEN %(done)s THEN now() END, CASE WHEN %(done)s THEN now() END,
                CASE WHEN %(status)s = 'cancelled' THEN now() END,
-               CASE WHEN %(status)s = 'cancelled' THEN 'customer' END::actor_type
+               CASE WHEN %(status)s = 'cancelled' THEN 'customer' END::actor_type,
+               CASE WHEN %(status)s = 'cancelled' THEN 'customer' END
           FROM services s JOIN partners p ON p.id = s.partner_id, users u, time_slots t
          WHERE s.slug = %(slug)s AND u.id = %(customer)s AND t.label = %(slot)s
         RETURNING id
@@ -224,6 +225,7 @@ def test_service_detail(client, catalogue):
     assert provider["name"] == "Shaji Plumbing" and provider["type"] == "Individual"
     assert provider["locality"] == "West Hill" and provider["rating"] == 4.5 and provider["ratingCount"] == 10
     assert provider["serviceAreaCount"] == 2
+    assert [a["name"] for a in provider["serviceAreas"]] == ["Nadakkavu", "West Hill"]
     assert body["photos"] == [] and body["moreFromProvider"] == []
     assert body["policy"] == {"visitingFee": 0.0, "platformFee": 0.0, "freeCancellationHours": 2}
 

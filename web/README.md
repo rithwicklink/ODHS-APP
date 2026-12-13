@@ -60,10 +60,20 @@ needed). For sample services on your machine, load the dev-only demo data once:
 - **Slot selection** (`/slot-select?service=<slug>`): the next 6 days and that service's
   time slots; slots that have passed, Express on later days, and slots where the provider
   is fully booked ("Full") can't be picked. The total includes the city's fees.
-- **Confirm** keeps the booking in memory for now; opening it without a chosen service
-  goes back to `/services`.
+- **Address:** slot selection lists your saved addresses and starts with the default one.
+  Addresses in areas the provider doesn't serve can't be picked; add or edit them in
+  Profile.
+- **Confirm** sends the booking to the API (`POST /v1/bookings`). The provider then has
+  15 minutes to accept; the page shows the booking code and the start code. Pay now
+  saves the booking as unpaid until online payment is added. Opening Confirm without a
+  chosen service goes back to `/services`.
+- **My Bookings** (`/history`): Upcoming and Past tabs with the real status (waiting,
+  confirmed, declined, didn't respond, cancelled, completed), the start code, Cancel
+  (with an optional reason; a warning when it's late) and Book again. It refreshes every
+  20 seconds, and the clock icon in the header shows a dot when you have upcoming bookings.
 
-Code: `src/lib/api/catalogue.ts` (calls and types), `src/lib/catalogue-style.ts` (icon and
+Code: `src/lib/api/catalogue.ts` and `src/lib/api/bookings.ts` (calls and types),
+`src/lib/state/booking.svelte.ts` (the booking being made), `src/lib/catalogue-style.ts` (icon and
 colour per category).
 
 Code: `src/lib/api/` (HTTP client, auth, profile/address calls), `src/lib/state/session.svelte.ts`

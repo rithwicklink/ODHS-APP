@@ -51,6 +51,11 @@ class ServicePage(CamelModel):
     offset: int
 
 
+class AreaOut(CamelModel):
+    id: int
+    name: str
+
+
 class ProviderOut(CamelModel):
     name: str
     type: Literal["Agency", "Individual"]
@@ -61,6 +66,7 @@ class ProviderOut(CamelModel):
     staff_count: int | None        # agencies
     joined_at: dt.datetime
     service_area_count: int        # localities the provider takes jobs in
+    service_areas: list[AreaOut]   # ... and which ones
 
 
 class PhotoOut(CamelModel):

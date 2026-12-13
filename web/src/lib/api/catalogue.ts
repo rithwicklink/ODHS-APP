@@ -54,6 +54,8 @@ export interface Provider {
 	joinedAt: string;
 	/** Number of localities the provider takes jobs in. */
 	serviceAreaCount: number;
+	/** The localities the provider takes jobs in. */
+	serviceAreas: { id: number; name: string }[];
 }
 
 export interface Photo {

@@ -201,6 +201,15 @@ async def get_service(conn: AsyncConnection, slug: str) -> dict[str, Any]:
         "joined_at": row.pop("joined_at"),
         "service_area_count": row.pop("area_count"),
     }
+    provider["service_areas"] = await (
+        await conn.execute(
+            """
+            SELECT l.id, l.name FROM partner_service_areas a JOIN localities l ON l.id = a.locality_id
+             WHERE a.partner_id = %s ORDER BY l.name
+            """,
+            (partner_uuid,),
+        )
+    ).fetchall()
     photos = await (
         await conn.execute(
             "SELECT url, caption FROM service_photos WHERE service_id = %s ORDER BY sort_order, created_at",
