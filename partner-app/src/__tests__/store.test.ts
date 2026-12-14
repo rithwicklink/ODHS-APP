@@ -1,7 +1,7 @@
 import { type JobOut, type PartnerMeOut, toJob, toProfile, toServices } from '@/api/client';
 import { ApiError, apiRequest } from '@/api/http';
 import { netAmount, summarizeEarnings, toCustomerListing, upcomingJobs } from '@/store/selectors';
-import { openOffers, tabOf, usePartnerStore } from '@/store/usePartnerStore';
+import { openOffers, openRescheduleRequests, rescheduleKey, tabOf, usePartnerStore } from '@/store/usePartnerStore';
 import type { Job } from '@/types/domain';
 import { formatCountdown, slotStartMinutes } from '@/utils/format';
 
@@ -30,6 +30,7 @@ function jobOut(overrides: Partial<JobOut> = {}): JobOut {
 		customer: { name: 'Asha', phone: null, address: null, locationType: 'home', locality: 'Nadakkavu' },
 		partnerEarning: 211.65,
 		startCodeAttemptsLeft: 5,
+		pendingReschedule: null,
 		...overrides
 	};
 }
@@ -251,5 +252,40 @@ describe('apiRequest', () => {
 	it('explains when the server cannot be reached', async () => {
 		globalThis.fetch = jest.fn(() => Promise.reject(new TypeError('Network request failed'))) as unknown as typeof fetch;
 		await expect(apiRequest('/partner/me')).rejects.toMatchObject({ code: 'network_error' });
+	});
+});
+
+describe('time-change requests', () => {
+	const pending = {
+		fromDate: '2026-12-15',
+		fromSlot: '02:00 PM - 04:00 PM',
+		toDate: '2026-12-16',
+		toSlot: '04:00 PM - 06:00 PM',
+		requestedAt: '2026-12-14T10:00:00+05:30',
+		respondBy: '2026-12-14T10:15:00+05:30'
+	};
+	const asked = () =>
+		toJob(jobOut({ code: 'KC-2001', status: 'accepted', respondBy: null, acceptedAt: '2026-12-14T09:00:00+05:30', pendingReschedule: pending }));
+
+	it('maps the pending request', () => {
+		expect(asked().pendingReschedule).toEqual(pending);
+		expect(tabOf(asked())).toBe('upcoming');
+	});
+
+	it('lists open requests until they run out', () => {
+		const j = asked();
+		expect(openRescheduleRequests([j], Date.parse('2026-12-14T10:10:00+05:30')).map((x) => x.id)).toEqual(['KC-2001']);
+		expect(openRescheduleRequests([j], Date.parse('2026-12-14T10:15:00+05:30'))).toEqual([]);
+		expect(openRescheduleRequests([job()], Date.parse('2026-12-14T10:10:00+05:30'))).toEqual([]);
+	});
+
+	it('"Decide later" hides one request and survives a refresh', () => {
+		const j = asked();
+		store().setJobsForTab('upcoming', [j]);
+		store().dismissOffer(rescheduleKey(j));
+		store().setJobsForTab('upcoming', [j]);
+		expect(store().dismissedOffers).toEqual(['KC-2001@2026-12-14T10:00:00+05:30']);
+		store().setJobsForTab('upcoming', []);
+		expect(store().dismissedOffers).toEqual([]);
 	});
 });

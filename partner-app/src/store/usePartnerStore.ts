@@ -97,7 +97,9 @@ export const usePartnerStore = create<PartnerState>()(
 			setJobsForTab: (tab, fresh) => {
 				const freshIds = new Set(fresh.map((j) => j.id));
 				const kept = get().jobs.filter((j) => tabOf(j) !== tab && !freshIds.has(j.id));
-				const dismissed = get().dismissedOffers.filter((id) => kept.some((j) => j.id === id) || freshIds.has(id));
+				// ids are job codes, or `code@requestedAt` for time-change requests
+				const jobOf = (id: string) => id.split('@')[0];
+				const dismissed = get().dismissedOffers.filter((id) => kept.some((j) => j.id === jobOf(id)) || freshIds.has(jobOf(id)));
 				set({ jobs: [...kept, ...fresh], dismissedOffers: dismissed });
 			},
 
@@ -149,6 +151,19 @@ export function useHydrated(): boolean {
 		(onChange) => usePartnerStore.persist.onFinishHydration(onChange),
 		() => usePartnerStore.persist.hasHydrated()
 	);
+}
+
+/** Key for hiding one time-change request ("Decide later"). */
+export const rescheduleKey = (job: Job) => `${job.id}@${job.pendingReschedule?.requestedAt ?? ''}`;
+
+/** Upcoming jobs whose customer asked for a new time that is still open, soonest deadline first. */
+export function openRescheduleRequests(jobs: Job[], now = Date.now()): Job[] {
+	return jobs
+		.filter((j) => {
+			const r = j.pendingReschedule;
+			return j.status === 'Accepted' && r && (!r.respondBy || new Date(r.respondBy).getTime() > now);
+		})
+		.sort((a, b) => (a.pendingReschedule!.respondBy ?? '').localeCompare(b.pendingReschedule!.respondBy ?? ''));
 }
 
 /** New jobs that are still open, soonest deadline first. */

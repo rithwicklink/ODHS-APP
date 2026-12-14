@@ -111,6 +111,17 @@ export type CancelCode = 'declined' | 'no_response' | 'customer' | 'partner' | '
 /** Unpaid = the customer chose Pay now, but online payment isn't live yet. */
 export type PaymentStatus = 'Unpaid' | 'Paid' | 'Pay After Service' | 'Collected' | 'Refunded';
 
+export interface RescheduleRequest {
+	/** YYYY-MM-DD */
+	fromDate: string;
+	fromSlot: string;
+	toDate: string;
+	toSlot: string;
+	requestedAt: string;
+	/** Answer before this (ISO); no answer keeps the original time. */
+	respondBy: string | null;
+}
+
 export interface Job {
 	/** Same `KC-xxxx` code the customer sees in My Bookings. */
 	id: string;
@@ -145,6 +156,8 @@ export interface Job {
 	respondBy: string | null;
 	/** Wrong start codes left before the job locks. */
 	startCodeAttemptsLeft: number;
+	/** The customer asked to move this job; answer before `respondBy`. */
+	pendingReschedule: RescheduleRequest | null;
 	createdAt: string;
 	acceptedAt: string | null;
 	startedAt: string | null;

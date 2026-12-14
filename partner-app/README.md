@@ -74,6 +74,10 @@ address first; use test sign-in until then.
   **Accept** (agencies can pick a team member), **Decline** (with a reason the customer
   sees) or **Decide later** (it stays under Jobs → New). The customer's full name, phone and
   address appear only after you accept.
+- **Time change requests:** when a customer asks to move a confirmed job, a popup shows the
+  booked and the new time with a countdown: **Accept new time**, **Keep old time** (with a
+  reason the customer sees) or **Decide later**. The job page shows the same request until
+  it is answered. No answer keeps the original time.
 - **Jobs:** New / Upcoming / Completed / Cancelled from the server (declined, missed and
   customer-cancelled jobs are labelled).
 - **Job detail:** call or navigate to the customer, **start the visit with the customer's

@@ -23,7 +23,6 @@
 		cancellationText,
 		formatPrice,
 		getService,
-		isoDate,
 		listServiceTimeSlots,
 		totalPrice,
 		type ServiceDetail,
@@ -33,6 +32,7 @@
 	import { addressSummary, listAddresses, type Address } from '#lib/api/me.ts';
 	import { onMount } from 'svelte';
 	import { booking } from '#lib/state/booking.svelte.ts';
+	import DateStrip, { nextDates } from '#lib/components/DateStrip.svelte';
 
 	// The service comes from ?service=<slug>, else from the booking draft.
 	const serviceSlug = page.url.searchParams.get('service') ?? booking.draft.service?.id ?? null;
@@ -53,18 +53,8 @@
 			.catch((e) => (serviceError = errorMessage(e)));
 	});
 
-	// The next 6 days.
-	const dates = Array.from({ length: 6 }, (_, i) => {
-		const d = new Date();
-		d.setDate(d.getDate() + i);
-		return {
-			iso: isoDate(d),
-			dayName: i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : d.toLocaleDateString('en-IN', { weekday: 'short' }),
-			dayNum: d.getDate(),
-			month: d.toLocaleDateString('en-IN', { month: 'short' }),
-			full: d.toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })
-		};
-	});
+	// Bookings open up to 30 days ahead (today + 30).
+	const dates = nextDates(31);
 
 	let selectedDateIso = $state(
 		dates.some((d) => d.iso === booking.draft.dateIso) ? booking.draft.dateIso : dates[0].iso
@@ -206,25 +196,11 @@
 					</div>
 					<div>
 						<h2 class="font-extrabold text-lg">1. Choose Date</h2>
-						<p class="text-xs text-neutral-500 dark:text-neutral-400">Available dates in Kozhikode</p>
+						<p class="text-xs text-neutral-500 dark:text-neutral-400">Book up to 30 days ahead</p>
 					</div>
 				</div>
 
-				<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-					{#each dates as d}
-						{@const isSelected = selectedDateIso === d.iso}
-						<button
-							onclick={() => (selectedDateIso = d.iso)}
-							class="p-4 rounded-2xl border text-center transition-all cursor-pointer {isSelected
-								? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white shadow-md scale-[1.02]'
-								: 'bg-black/[0.03] dark:bg-white/[0.04] border-transparent hover:border-neutral-300 dark:hover:border-neutral-700'}"
-						>
-							<span class="text-[11px] font-bold uppercase block opacity-75">{d.dayName}</span>
-							<span class="text-2xl font-black block my-0.5">{d.dayNum}</span>
-							<span class="text-[11px] font-semibold opacity-75">{d.month}</span>
-						</button>
-					{/each}
-				</div>
+				<DateStrip {dates} bind:selected={selectedDateIso} label="Booking date" />
 			</section>
 
 			<!-- 2. Time Slot Picker -->

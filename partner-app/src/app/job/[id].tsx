@@ -6,7 +6,16 @@ import { Linking, Text, View } from 'react-native';
 
 import { partnerApi } from '@/api/client';
 import { ApiError } from '@/api/http';
-import { acceptJob, completeJob, DECLINE_REASONS, declineJob, startJob } from '@/api/jobActions';
+import {
+	acceptJob,
+	acceptReschedule,
+	completeJob,
+	DECLINE_REASONS,
+	declineJob,
+	declineReschedule,
+	RESCHEDULE_DECLINE_REASONS,
+	startJob
+} from '@/api/jobActions';
 import { jobBadge } from '@/components/JobCard';
 import { Badge, Body, Button, Card, CategoryIcon, Chip, EmptyState, InfoRow, Label, OtpInput, Row, Screen } from '@/components/ui';
 import { usePartnerStore } from '@/store/usePartnerStore';
@@ -114,6 +123,7 @@ export default function JobDetail() {
 			</Card>
 
 			{job.status === 'Offered' ? <RespondCard job={job} /> : null}
+			{job.status === 'Accepted' && job.pendingReschedule ? <RescheduleCard key={job.pendingReschedule.requestedAt} job={job} /> : null}
 			{job.status === 'Accepted' ? <StartCard job={job} /> : null}
 			{job.status === 'InProgress' ? <FinishCard job={job} /> : null}
 
@@ -204,6 +214,63 @@ function RespondCard({ job }: { job: Job }) {
 				</>
 			)}
 			<Text style={{ color: c.textMuted, fontSize: 11 }}>The customer’s address and phone number appear once you accept.</Text>
+		</Card>
+	);
+}
+
+/** The customer asked for a new time: accept it, or keep the original time. */
+function RescheduleCard({ job }: { job: Job }) {
+	const c = usePalette();
+	const request = job.pendingReschedule!;
+	const [declining, setDeclining] = useState(false);
+	const [reason, setReason] = useState<string>(RESCHEDULE_DECLINE_REASONS[0]);
+	const [busy, setBusy] = useState<'accept' | 'decline' | null>(null);
+	const [error, setError] = useState<string | null>(null);
+
+	const run = async (kind: 'accept' | 'decline') => {
+		setBusy(kind);
+		setError(null);
+		try {
+			if (kind === 'accept') await acceptReschedule(job.id);
+			else await declineReschedule(job.id, reason);
+		} catch (e) {
+			setError((e as Error).message);
+		} finally {
+			setBusy(null);
+		}
+	};
+
+	return (
+		<Card style={{ gap: space.md, borderColor: c.accent }}>
+			<Body bold size={16}>Customer asked for a new time</Body>
+			<View style={{ backgroundColor: c.surfaceMuted, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 4 }}>
+				<InfoRow icon="close-circle-outline" label="Booked for" value={`${formatJobDate(request.fromDate)} · ${request.fromSlot}`} />
+				<InfoRow icon="calendar-outline" label="New time" value={`${formatJobDate(request.toDate)} · ${request.toSlot}`} />
+			</View>
+			{declining ? (
+				<View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+					{RESCHEDULE_DECLINE_REASONS.map((r) => (
+						<Chip key={r} label={r} selected={reason === r} onPress={() => setReason(r)} />
+					))}
+				</View>
+			) : null}
+			{error ? <Text style={{ color: c.danger, fontSize: 12, fontWeight: '600' }}>{error}</Text> : null}
+			{declining ? (
+				<Row gap={space.md}>
+					<Button title="Back" variant="outline" onPress={() => setDeclining(false)} disabled={busy !== null} style={{ flex: 1 }} />
+					<Button title="Keep original time" variant="danger" onPress={() => run('decline')} loading={busy === 'decline'} disabled={busy !== null} style={{ flex: 2 }} />
+				</Row>
+			) : (
+				<Row gap={space.md}>
+					<Button title="Keep old time" variant="outline" onPress={() => setDeclining(true)} disabled={busy !== null} style={{ flex: 1 }} />
+					<Button title="Accept new time" variant="accent" icon="checkmark" onPress={() => run('accept')} loading={busy === 'accept'} disabled={busy !== null} style={{ flex: 1.3 }} />
+				</Row>
+			)}
+			{request.respondBy ? (
+				<Text style={{ color: c.textMuted, fontSize: 11 }}>
+					Answer by {formatTime(request.respondBy)}. No answer keeps the original time.
+				</Text>
+			) : null}
 		</Card>
 	);
 }

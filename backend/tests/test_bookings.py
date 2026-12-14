@@ -131,11 +131,11 @@ def test_book_a_service(client, setup):
     assert body["code"].startswith("KC-") and int(body["code"][3:]) >= 1001
     assert body["status"] == "searching"
     assert body["service"] == {"id": "pipe-fix", "name": "Pipe Fix", "category": "Plumbing", "categoryCode": "plumbing"}
-    assert body["provider"] == {"name": "Shaji Plumbing", "type": "Individual"}
+    assert body["provider"] == {"name": "Shaji Plumbing", "type": "Individual", "phone": None, "memberPhone": None}
     assert body["scheduledDate"] == TOMORROW.isoformat()
     assert body["timeSlot"]["label"] == "02:00 PM - 04:00 PM"
     assert body["address"] == {
-        "locationType": "home", "locality": "Nadakkavu",
+        "id": setup["address"], "locationType": "home", "locality": "Nadakkavu",
         "text": "12/A, Rose Villa, Near Govt. School, Nadakkavu, Kozhikode 673011",
     }
     assert body["notes"] == "Gate code 4412"
@@ -143,7 +143,9 @@ def test_book_a_service(client, setup):
     assert body["price"] == {"amount": 249.0, "visitingFee": 0.0, "platformFee": 0.0, "total": 249.0}
     assert body["paymentMethod"] == "pay_after" and body["paymentStatus"] == "pay_after_service"
     assert len(body["startOtp"]) == 4 and body["startOtp"].isdigit()
-    assert body["canCancel"] is True
+    assert body["canCancel"] is True and body["canReschedule"] is True and body["reschedulesLeft"] == 2
+    assert body["reschedules"] == [] and body["pendingReschedule"] is None
+    assert body["review"] is None and body["canReview"] is False
     # 15 minutes to respond (10:00 -> 10:15 IST)
     assert dt.datetime.fromisoformat(body["respondBy"]) == dt.datetime(2026, 12, 14, 10, 15, tzinfo=IST)
     # free cancellation until 2 hours before the 2 PM slot

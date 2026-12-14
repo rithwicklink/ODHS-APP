@@ -9,9 +9,11 @@ from typing import Literal
 from pydantic import Field
 
 from app.auth.schemas import CamelModel
+from app.catalogue.schemas import ServiceOut
 
 BookingStatus = Literal["searching", "accepted", "in_progress", "completed", "cancelled"]
 CancelCode = Literal["declined", "no_response", "customer", "partner", "admin"]
+RescheduleStatus = Literal["applied", "pending", "accepted", "declined", "expired", "withdrawn"]
 
 
 class BookingCreate(CamelModel):
@@ -33,6 +35,20 @@ class AcceptRequest(CamelModel):
 
 class DeclineRequest(CamelModel):
     reason: str | None = Field(default=None, max_length=300)
+
+
+class RescheduleRequest(CamelModel):
+    date: dt.date
+    time_slot_id: int
+
+
+class RescheduleAnswer(CamelModel):
+    reason: str | None = Field(default=None, max_length=300)   # when declining
+
+
+class ReviewRequest(CamelModel):
+    rating: int = Field(ge=1, le=5)
+    comment: str = Field(default="", max_length=1000)
 
 
 class StartRequest(CamelModel):
@@ -68,6 +84,21 @@ class BookingEvent(CamelModel):
     note: str | None
 
 
+class Reschedule(CamelModel):
+    # applied: changed at once (not yet accepted); pending: waiting for the provider;
+    # accepted / declined / expired (no answer): the provider's answer; withdrawn: booking cancelled or started
+    status: RescheduleStatus
+    from_date: dt.date
+    from_slot: str                 # slot label
+    to_date: dt.date
+    to_slot: str
+    to_slot_id: int
+    requested_at: dt.datetime
+    respond_by: dt.datetime | None     # pending only
+    responded_at: dt.datetime | None
+    reason: str | None                 # the provider's reason when declining
+
+
 class _BookingBase(CamelModel):
     code: str                          # e.g. 'KC-1001'
     status: BookingStatus              # searching = waiting for the provider to accept
@@ -89,17 +120,30 @@ class _BookingBase(CamelModel):
     started_at: dt.datetime | None
     completed_at: dt.datetime | None
     cancelled_at: dt.datetime | None
+    reschedules: list[Reschedule]          # oldest first
+    pending_reschedule: Reschedule | None  # a time change waiting for the provider
 
 
 class BookingProvider(CamelModel):
     name: str
     type: Literal["Agency", "Individual"]
+    phone: str | None                  # shown while the booking is accepted or in progress
+    member_phone: str | None           # the assigned team member's phone, same rule
 
 
 class BookingAddress(CamelModel):
+    id: uuid.UUID | None               # the saved address (None if it was deleted since)
     location_type: Literal["home", "office", "other"]
     text: str
     locality: str | None
+
+
+class MyReview(CamelModel):
+    rating: int
+    comment: str | None
+    created_at: dt.datetime
+    updated_at: dt.datetime
+    editable_until: dt.datetime
 
 
 class BookingOut(_BookingBase):
@@ -109,6 +153,10 @@ class BookingOut(_BookingBase):
     start_otp: str | None              # read out to the professional to start; hidden once finished
     can_cancel: bool
     free_cancellation_until: dt.datetime | None
+    can_reschedule: bool
+    reschedules_left: int
+    review: MyReview | None
+    can_review: bool                   # completed, and within 30 days of completion (add or edit)
 
 
 class BookingDetail(BookingOut):
@@ -145,3 +193,15 @@ class JobPage(CamelModel):
     total: int
     limit: int
     offset: int
+
+
+class AlternativeSlot(CamelModel):
+    id: int
+    label: str
+
+
+class Alternatives(CamelModel):
+    date: dt.date
+    time_slot: AlternativeSlot
+    slot_open: bool                # False when the date and slot have already passed
+    items: list[ServiceOut]        # up to 5, free in that date and slot, best rated first

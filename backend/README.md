@@ -121,6 +121,13 @@ Customer (web app):
 | GET | `/v1/bookings?view=upcoming\|past&limit=20&offset=0` | My bookings. Upcoming = waiting, confirmed, in progress; past = completed and cancelled |
 | GET | `/v1/bookings/{code}` | One booking with its status history (`events`) |
 | POST | `/v1/bookings/{code}/cancel` | Cancel (`{reason?}`) while waiting or confirmed |
+| POST | `/v1/bookings/{code}/reschedule` | Change the date and slot (`{date, timeSlotId}`). While waiting: applies at once and the provider's 15 minutes start again. Once confirmed: a request the provider accepts or declines (see rules) |
+| POST | `/v1/bookings/{code}/review` | Rate a completed booking (`{rating: 1-5, comment?}` up to 1000 characters). Adds or changes the review for 30 days after completion (`review_locked` after) |
+| GET | `/v1/bookings/{code}/alternatives` | After a decline or no answer: up to 5 other providers of the same category who serve the address's area and are free in the same date and slot (`slotOpen: false` once it has passed) |
+
+Each booking also has `provider.phone` and `provider.memberPhone` (only while confirmed
+or in progress), `address.id`, `reschedules` (oldest first), `pendingReschedule`,
+`canReschedule`, `reschedulesLeft`, `review` (with `editableUntil`) and `canReview`.
 
 Partner (partner app; signed in with Google or the test code and `app: "partner_app"`):
 
@@ -138,9 +145,19 @@ Jobs (verified partners only):
 | POST | `/v1/partner/jobs/{code}/decline` | Decline (`{reason?}`); the customer sees "Declined by provider" |
 | POST | `/v1/partner/jobs/{code}/start` | Start with the customer's 4-digit code (`{code}`) |
 | POST | `/v1/partner/jobs/{code}/complete` | Mark done; "pay after service" becomes collected |
+| POST | `/v1/partner/jobs/{code}/reschedule/accept` | Accept the customer's time change; the job moves (same start code) |
+| POST | `/v1/partner/jobs/{code}/reschedule/decline` | Keep the original time (`{reason?}`, shown to the customer) |
 
 Rules:
 
+- **Changing the time (reschedule):** up to 2 per booking (every request counts), one
+  open request at a time, not once started, and once confirmed only until the
+  free-cancellation time. A request holds the new slot (it counts towards the provider's
+  capacity, view `partner_slot_holds`) and must be answered within the city's offer
+  timeout, or before the new slot starts if sooner. Declined or unanswered (`expired`):
+  the booking keeps its original time. Cancelling or starting closes an open request.
+  Express can't be chosen as a new time. Tables: `booking_reschedules`,
+  `bookings.reschedule_count` (migration 037).
 - **Provider must answer in 15 minutes** (per city: `cities.offer_timeout_minutes`), or
   before the slot starts if that is sooner. If not, the booking is cancelled as
   "Provider didn't respond" (`cancelCode: "no_response"`). A background check runs every
@@ -216,4 +233,7 @@ Every error has the same shape:
 - **Partner registration** from the app, and saving services, team, documents and
   bank details from the partner app.
 - **Push notifications** for new jobs (the partner app checks every 15 s while open).
-- **The other endpoint groups** from the API plan (reviews posting, admin, …).
+- **The other endpoint groups** from the API plan (admin, …).
+- **Notifications for customers** outside the website (SMS / push / email). The website
+  shows booking changes while it is open, and on the next visit.
+- **GST invoices.** The website's receipt is marked "not a tax invoice".

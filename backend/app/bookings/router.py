@@ -16,7 +16,11 @@ from app.bookings.schemas import (
     DeclineRequest,
     JobDetail,
     JobPage,
+    RescheduleAnswer,
+    RescheduleRequest,
+    ReviewRequest,
     StartRequest,
+    Alternatives,
 )
 from app.deps import CallerDep, Conn
 
@@ -52,6 +56,25 @@ async def cancel_booking(caller: CallerDep, conn: Conn, code: str, body: CancelR
     return await service.cancel_booking(conn, caller.user_id, code, body.reason if body else None)
 
 
+@router.post("/{code}/reschedule", response_model=BookingDetail,
+             summary="Change the date and slot (a request to the provider once accepted)")
+async def reschedule_booking(caller: CallerDep, conn: Conn, code: str, body: RescheduleRequest):
+    return await service.reschedule_booking(conn, caller.user_id, code, date=body.date,
+                                            time_slot_id=body.time_slot_id)
+
+
+@router.post("/{code}/review", response_model=BookingDetail,
+             summary="Rate a completed booking (add or change, for 30 days)")
+async def review_booking(caller: CallerDep, conn: Conn, code: str, body: ReviewRequest):
+    return await service.review_booking(conn, caller.user_id, code, rating=body.rating, comment=body.comment)
+
+
+@router.get("/{code}/alternatives", response_model=Alternatives,
+            summary="Other providers free at the same time, after a decline or no answer")
+async def booking_alternatives(caller: CallerDep, conn: Conn, code: str):
+    return await service.booking_alternatives(conn, caller.user_id, code)
+
+
 @partner_router.get("", response_model=JobPage, summary="Jobs: new (to accept), upcoming, completed, cancelled")
 async def list_jobs(caller: CallerDep, conn: Conn, tab: service.PartnerTab = "new",
                     limit: Limit = 20, offset: Offset = 0):
@@ -81,3 +104,16 @@ async def start_job(caller: CallerDep, conn: Conn, code: str, body: StartRequest
 @partner_router.post("/{code}/complete", response_model=JobDetail, summary="Mark the job completed")
 async def complete_job(caller: CallerDep, conn: Conn, code: str):
     return await service.complete_job(conn, caller.user_id, code)
+
+
+@partner_router.post("/{code}/reschedule/accept", response_model=JobDetail,
+                     summary="Accept the customer's time change (the job moves)")
+async def accept_reschedule(caller: CallerDep, conn: Conn, code: str):
+    return await service.answer_reschedule(conn, caller.user_id, code, accept=True)
+
+
+@partner_router.post("/{code}/reschedule/decline", response_model=JobDetail,
+                     summary="Decline the customer's time change (the job keeps its time)")
+async def decline_reschedule(caller: CallerDep, conn: Conn, code: str, body: RescheduleAnswer | None = None):
+    return await service.answer_reschedule(conn, caller.user_id, code, accept=False,
+                                           reason=body.reason if body else None)

@@ -17,7 +17,9 @@
 		UserCheck,
 		LoaderCircle,
 		CreditCard,
-		Banknote
+		Banknote,
+		Star,
+		ChevronRight
 	} from 'lucide-svelte';
 	import { errorMessage } from '#lib/api/client.ts';
 	import { formatPrice } from '#lib/api/catalogue.ts';
@@ -27,6 +29,7 @@
 		formatTime,
 		listBookings,
 		paymentLabel,
+		providerMissed,
 		statusLabel,
 		type Booking
 	} from '#lib/api/bookings.ts';
@@ -196,7 +199,7 @@
 						<!-- Code & status -->
 						<div class="flex items-center justify-between gap-2">
 							<span class="text-xs font-extrabold tracking-wider text-neutral-400 uppercase">
-								{b.code} • Booked {new Date(b.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+								<a href="/history/{b.code}" class="hover:text-black dark:hover:text-white">{b.code}</a> • Booked {new Date(b.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
 							</span>
 							<span class="px-3 py-1 rounded-full text-xs font-extrabold flex items-center gap-1.5 {BADGE[b.status]}">
 								{#if b.status === 'completed'}
@@ -215,7 +218,7 @@
 						<!-- Service & provider -->
 						<div class="flex items-start justify-between gap-4">
 							<div>
-								<a href="/services/{b.service.id}" class="text-xl font-extrabold tracking-tight hover:text-amber-600 dark:hover:text-amber-400">
+								<a href="/history/{b.code}" class="text-xl font-extrabold tracking-tight hover:text-amber-600 dark:hover:text-amber-400">
 									{b.service.name}
 								</a>
 								<p class="text-sm font-semibold text-neutral-600 dark:text-neutral-300 mt-0.5">
@@ -254,6 +257,12 @@
 						</div>
 
 						<!-- What happens next -->
+						{#if b.pendingReschedule}
+							<p class="px-4 py-3 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-xs font-semibold text-blue-800 dark:text-blue-300">
+								New time asked for: <strong>{formatDate(b.pendingReschedule.toDate)}, {b.pendingReschedule.toSlot}</strong>.
+								Waiting for {b.provider.name} to accept.
+							</p>
+						{/if}
 						{#if b.status === 'searching' && b.respondBy}
 							<p class="px-4 py-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs font-semibold text-amber-800 dark:text-amber-300">
 								Waiting for {b.provider.name} to accept. If they don’t by
@@ -265,6 +274,7 @@
 									? `${b.provider.name} couldn't take this booking${b.cancelReason ? ` (“${b.cancelReason}”)` : ''}.`
 									: `${b.provider.name} didn't respond in time, so the booking was cancelled.`}
 								Nothing was charged — you can book another professional.
+								<a href="/history/{b.code}" class="font-extrabold underline">See other providers</a>
 							</p>
 						{:else if b.status === 'cancelled' && b.lateCancellation}
 							<p class="text-xs font-semibold text-neutral-500">Cancelled inside the free-cancellation window (late cancellation).</p>
@@ -332,6 +342,22 @@
 							<span></span>
 						{/if}
 
+						<div class="flex items-center gap-2 flex-wrap justify-end">
+						{#if b.status === 'completed' && b.canReview && !b.review}
+							<a
+								href="/history/{b.code}"
+								class="px-4 py-2.5 rounded-full text-xs font-extrabold bg-amber-400 text-black flex items-center gap-1.5 hover:scale-105 transition-all"
+							>
+								<Star size={13} strokeWidth={2.5} /> Rate this service
+							</a>
+						{/if}
+						<a
+							href="/history/{b.code}"
+							class="px-4 py-2.5 rounded-full text-xs font-bold bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15 flex items-center gap-1"
+						>
+							{b.canReschedule ? 'Details & change time' : providerMissed(b) ? 'Other providers' : 'Details'}
+							<ChevronRight size={13} />
+						</a>
 						{#if b.status === 'completed' || b.status === 'cancelled'}
 							<a
 								href="/services/{b.service.id}"
@@ -340,6 +366,7 @@
 								<RotateCcw size={13} strokeWidth={2.5} /> Book Again
 							</a>
 						{/if}
+						</div>
 					</div>
 				</article>
 			{/each}
