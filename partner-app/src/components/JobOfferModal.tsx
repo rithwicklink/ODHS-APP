@@ -4,9 +4,9 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Modal, Text, View } from 'react-native';
 
-import { acceptJob, DECLINE_REASONS, declineJob } from '@/api/jobActions';
+import { acceptJob, acceptReschedule, DECLINE_REASONS, declineJob, declineReschedule, RESCHEDULE_DECLINE_REASONS } from '@/api/jobActions';
 import { Badge, Body, Button, CategoryIcon, Chip, InfoRow, Label, Row } from '@/components/ui';
-import { openOffers, usePartnerStore } from '@/store/usePartnerStore';
+import { openOffers, openRescheduleRequests, rescheduleKey, usePartnerStore } from '@/store/usePartnerStore';
 import { radius, space, usePalette } from '@/theme';
 import type { Job } from '@/types/domain';
 import { formatCountdown, formatINR, formatJobDate, formatTime } from '@/utils/format';
@@ -28,9 +28,110 @@ export function JobOfferModal() {
 	}, []);
 
 	const offer = openOffers(jobs, now).find((j) => !dismissed.includes(j.id));
-	if (!offer) return null;
 	// key: a fresh form (no half-chosen decline reason) for every request
-	return <OfferSheet key={offer.id} offer={offer} now={now} />;
+	if (offer) return <OfferSheet key={offer.id} offer={offer} now={now} />;
+	const change = openRescheduleRequests(jobs, now).find((j) => !dismissed.includes(rescheduleKey(j)));
+	if (change) return <RescheduleSheet key={rescheduleKey(change)} job={change} now={now} />;
+	return null;
+}
+
+/** The customer asked to move an accepted job: accept the new time, or keep the original one. */
+function RescheduleSheet({ job, now }: { job: Job; now: number }) {
+	const c = usePalette();
+	const dismissOffer = usePartnerStore((s) => s.dismissOffer);
+	const request = job.pendingReschedule!;
+	const [step, setStep] = useState<'ask' | 'decline'>('ask');
+	const [reason, setReason] = useState<string>(RESCHEDULE_DECLINE_REASONS[0]);
+	const [busy, setBusy] = useState<'accept' | 'decline' | null>(null);
+	const [error, setError] = useState<string | null>(null);
+
+	const secondsLeft = request.respondBy ? Math.max(0, (new Date(request.respondBy).getTime() - now) / 1000) : 0;
+	const urgent = secondsLeft <= 120;
+	const hide = () => dismissOffer(rescheduleKey(job));
+
+	const run = async (kind: 'accept' | 'decline') => {
+		setBusy(kind);
+		setError(null);
+		try {
+			if (kind === 'accept') {
+				await acceptReschedule(job.id);
+				Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+			} else {
+				await declineReschedule(job.id, reason);
+			}
+		} catch (e) {
+			setError((e as Error).message);
+		} finally {
+			setBusy(null);
+		}
+	};
+
+	return (
+		<Modal visible transparent animationType="slide" onRequestClose={hide}>
+			<View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.55)' }}>
+				<View
+					accessibilityLabel="Time change request"
+					style={{ backgroundColor: c.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.xl, paddingBottom: 40, gap: space.md }}
+				>
+					<Row style={{ justifyContent: 'space-between' }}>
+						<Badge label="New time asked" tone="accent" />
+						{request.respondBy ? (
+							<Row gap={6}>
+								<Ionicons name="timer-outline" size={16} color={urgent ? c.danger : c.textMuted} />
+								<Text style={{ color: urgent ? c.danger : c.textMuted, fontWeight: '800' }}>{formatCountdown(secondsLeft)} left</Text>
+							</Row>
+						) : null}
+					</Row>
+
+					<Row gap={14}>
+						<CategoryIcon category={job.category} size={52} />
+						<View style={{ flex: 1 }}>
+							<Text style={{ color: c.text, fontSize: 19, fontWeight: '800' }}>{job.serviceName}</Text>
+							<Text style={{ color: c.textMuted, fontSize: 13, fontWeight: '600', marginTop: 2 }}>
+								{job.id} · {job.customerName} wants to change the time
+							</Text>
+						</View>
+					</Row>
+
+					<View style={{ backgroundColor: c.surfaceMuted, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 4 }}>
+						<InfoRow icon="close-circle-outline" label="Booked for" value={`${formatJobDate(request.fromDate)} · ${request.fromSlot}`} />
+						<InfoRow icon="calendar-outline" label="New time" value={`${formatJobDate(request.toDate)} · ${request.toSlot}`} />
+						{job.locality ? <InfoRow icon="location-outline" label="Area" value={job.locality} /> : null}
+					</View>
+
+					{step === 'ask' ? (
+						<>
+							{error ? <Text style={{ color: c.danger, fontWeight: '600' }}>{error}</Text> : null}
+							<Row gap={space.md}>
+								<Button title="Keep old time" variant="outline" onPress={() => setStep('decline')} disabled={busy !== null} style={{ flex: 1 }} />
+								<Button title="Accept new time" variant="accent" icon="checkmark" onPress={() => run('accept')} loading={busy === 'accept'} disabled={busy !== null} style={{ flex: 1.3 }} />
+							</Row>
+							<Button title="Decide later" variant="ghost" onPress={hide} />
+							{request.respondBy ? (
+								<Body muted size={11}>
+									If you don’t answer by {formatTime(request.respondBy)}, the job stays at the original time.
+								</Body>
+							) : null}
+						</>
+					) : (
+						<>
+							<Label>Why can’t you take the new time?</Label>
+							<View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+								{RESCHEDULE_DECLINE_REASONS.map((r) => (
+									<Chip key={r} label={r} selected={reason === r} onPress={() => setReason(r)} />
+								))}
+							</View>
+							{error ? <Text style={{ color: c.danger, fontWeight: '600' }}>{error}</Text> : null}
+							<Row gap={space.md}>
+								<Button title="Back" variant="outline" onPress={() => setStep('ask')} disabled={busy !== null} style={{ flex: 1 }} />
+								<Button title="Keep original time" variant="danger" onPress={() => run('decline')} loading={busy === 'decline'} disabled={busy !== null} style={{ flex: 2 }} />
+							</Row>
+						</>
+					)}
+				</View>
+			</View>
+		</Modal>
+	);
 }
 
 function OfferSheet({ offer, now }: { offer: Job; now: number }) {

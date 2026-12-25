@@ -91,6 +91,14 @@ export interface JobOut {
 	customer: { name: string; phone: string | null; address: string | null; locationType: 'home' | 'office' | 'other'; locality: string | null };
 	partnerEarning: number;
 	startCodeAttemptsLeft: number;
+	pendingReschedule: {
+		fromDate: string;
+		fromSlot: string;
+		toDate: string;
+		toSlot: string;
+		requestedAt: string;
+		respondBy: string | null;
+	} | null;
 }
 
 export type JobTab = 'new' | 'upcoming' | 'completed' | 'cancelled';
@@ -143,6 +151,16 @@ export function toJob(j: JobOut): Job {
 		assignedTo: j.assignedMember,
 		respondBy: j.respondBy,
 		startCodeAttemptsLeft: j.startCodeAttemptsLeft,
+		pendingReschedule: j.pendingReschedule
+			? {
+					fromDate: j.pendingReschedule.fromDate,
+					fromSlot: j.pendingReschedule.fromSlot,
+					toDate: j.pendingReschedule.toDate,
+					toSlot: j.pendingReschedule.toSlot,
+					requestedAt: j.pendingReschedule.requestedAt,
+					respondBy: j.pendingReschedule.respondBy
+				}
+			: null,
 		createdAt: j.createdAt,
 		acceptedAt: j.acceptedAt,
 		startedAt: j.startedAt,
@@ -230,6 +248,12 @@ export const partnerApi = {
 
 	start: async (code: string, startCode: string) =>
 		toJob(await apiRequest<JobOut>(`/partner/jobs/${encodeURIComponent(code)}/start`, json({ code: startCode }))),
+
+	acceptReschedule: async (code: string) =>
+		toJob(await apiRequest<JobOut>(`/partner/jobs/${encodeURIComponent(code)}/reschedule/accept`, json({}))),
+
+	declineReschedule: async (code: string, reason?: string) =>
+		toJob(await apiRequest<JobOut>(`/partner/jobs/${encodeURIComponent(code)}/reschedule/decline`, json(reason ? { reason } : {}))),
 
 	complete: async (code: string) => toJob(await apiRequest<JobOut>(`/partner/jobs/${encodeURIComponent(code)}/complete`, json({}))),
 

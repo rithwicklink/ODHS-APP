@@ -8,6 +8,7 @@
 	import { Sun, Moon, History, LogOut, User } from 'lucide-svelte';
 	import { onMount } from 'svelte';
 	import { booking } from '#lib/state/booking.svelte.ts';
+	import StatusNotices from '#lib/components/StatusNotices.svelte';
 
 	let { children } = $props();
 	let isDark = $state(false);
@@ -38,17 +39,18 @@
 	];
 </script>
 
-<div class="min-h-screen relative bg-[#f4f5f7] dark:bg-[#050506] text-neutral-900 dark:text-neutral-100 transition-colors duration-500 overflow-x-hidden">
+<div class="min-h-screen relative bg-[#f4f5f7] dark:bg-[#050506] print:bg-white text-neutral-900 dark:text-neutral-100 transition-colors duration-500 overflow-x-hidden">
+	<StatusNotices />
 	<!-- Subtle Architectural Background Grid -->
-	<div class="fixed inset-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:40px_40px] pointer-events-none z-0"></div>
+	<div class="print:hidden fixed inset-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:40px_40px] pointer-events-none z-0"></div>
 
 	<!-- Ambient Background Glows -->
-	<div class="fixed top-[-15%] left-[-5%] w-[45vw] h-[45vw] bg-amber-500/15 dark:bg-amber-500/10 rounded-full blur-[160px] pointer-events-none z-0"></div>
-	<div class="fixed top-[20%] right-[-10%] w-[40vw] h-[40vw] bg-orange-600/10 dark:bg-orange-500/10 rounded-full blur-[150px] pointer-events-none z-0"></div>
-	<div class="fixed bottom-[-15%] left-[25%] w-[50vw] h-[40vw] bg-blue-500/10 dark:bg-blue-500/10 rounded-full blur-[160px] pointer-events-none z-0"></div>
+	<div class="print:hidden fixed top-[-15%] left-[-5%] w-[45vw] h-[45vw] bg-amber-500/15 dark:bg-amber-500/10 rounded-full blur-[160px] pointer-events-none z-0"></div>
+	<div class="print:hidden fixed top-[20%] right-[-10%] w-[40vw] h-[40vw] bg-orange-600/10 dark:bg-orange-500/10 rounded-full blur-[150px] pointer-events-none z-0"></div>
+	<div class="print:hidden fixed bottom-[-15%] left-[25%] w-[50vw] h-[40vw] bg-blue-500/10 dark:bg-blue-500/10 rounded-full blur-[160px] pointer-events-none z-0"></div>
 
 	<!-- Full-Width Floating Glassmorphic Navbar -->
-	<header class="fixed top-5 left-0 right-0 w-full px-4 sm:px-8 lg:px-12 xl:px-16 z-50">
+	<header class="print:hidden fixed top-5 left-0 right-0 w-full px-4 sm:px-8 lg:px-12 xl:px-16 z-50">
 		<nav class="w-full backdrop-blur-2xl bg-white/70 dark:bg-neutral-900/75 border border-white/60 dark:border-white/10 shadow-[0_12px_40px_rgba(0,0,0,0.06)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.5)] rounded-full px-6 py-3.5 flex justify-between items-center transition-all">
 			<!-- Brand -->
 			<a href="/dashboard" class="flex items-center gap-3 font-extrabold text-xl tracking-tight">
@@ -126,7 +128,7 @@
 	</header>
 
 	<!-- Full-Width Fluid Page Container -->
-	<main class="relative pt-28 pb-28 w-full px-4 sm:px-8 lg:px-12 xl:px-16">
+	<main class="relative pt-28 pb-28 print:p-0 w-full px-4 sm:px-8 lg:px-12 xl:px-16">
 		{#key page.url.pathname}
 			<div in:fly={{ y: 20, duration: 450, easing: quintOut, delay: 100 }} out:fade={{ duration: 150 }}>
 				{@render children()}

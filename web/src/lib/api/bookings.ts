@@ -1,9 +1,39 @@
 /** Bookings of the signed-in customer (/v1/bookings). */
 import { apiRequest } from './client';
+import type { ServiceItem } from './catalogue';
 
 export type BookingStatus = 'searching' | 'accepted' | 'in_progress' | 'completed' | 'cancelled';
 export type CancelCode = 'declined' | 'no_response' | 'customer' | 'partner' | 'admin';
 export type PaymentMethod = 'pay_now' | 'pay_after';
+/**
+ * applied: changed at once (not yet accepted); pending: waiting for the provider;
+ * accepted / declined / expired (no answer): the provider's answer; withdrawn: booking cancelled or started.
+ */
+export type RescheduleStatus = 'applied' | 'pending' | 'accepted' | 'declined' | 'expired' | 'withdrawn';
+
+export interface Reschedule {
+	status: RescheduleStatus;
+	/** YYYY-MM-DD */
+	fromDate: string;
+	fromSlot: string;
+	toDate: string;
+	toSlot: string;
+	toSlotId: number;
+	requestedAt: string;
+	/** Pending only: the provider must answer before this. */
+	respondBy: string | null;
+	respondedAt: string | null;
+	/** The provider's reason when declining. */
+	reason: string | null;
+}
+
+export interface MyReview {
+	rating: number;
+	comment: string | null;
+	createdAt: string;
+	updatedAt: string;
+	editableUntil: string;
+}
 
 export interface Booking {
 	/** e.g. 'KC-1001' */
@@ -14,11 +44,19 @@ export interface Booking {
 	/** Cancelled by the customer inside the free-cancellation window. */
 	lateCancellation: boolean;
 	service: { id: string; name: string; category: string; categoryCode: string };
-	provider: { name: string; type: 'Agency' | 'Individual' };
+	provider: {
+		name: string;
+		type: 'Agency' | 'Individual';
+		/** Shown while the booking is confirmed or in progress. */
+		phone: string | null;
+		/** The assigned team member's phone (agencies), same rule. */
+		memberPhone: string | null;
+	};
 	/** YYYY-MM-DD */
 	scheduledDate: string;
 	timeSlot: { id: number; label: string; isExpress: boolean; startsAt: string | null; endsAt: string | null };
-	address: { locationType: 'home' | 'office' | 'other'; text: string; locality: string | null };
+	/** id: the saved address (null if it was deleted since). */
+	address: { id: string | null; locationType: 'home' | 'office' | 'other'; text: string; locality: string | null };
 	notes: string;
 	contactPhone: string;
 	price: { amount: number; visitingFee: number; platformFee: number; total: number };
@@ -37,6 +75,15 @@ export interface Booking {
 	startedAt: string | null;
 	completedAt: string | null;
 	cancelledAt: string | null;
+	/** Oldest first. */
+	reschedules: Reschedule[];
+	/** A time change waiting for the provider. */
+	pendingReschedule: Reschedule | null;
+	canReschedule: boolean;
+	reschedulesLeft: number;
+	review: MyReview | null;
+	/** Completed, and within 30 days of completion (add or edit the review). */
+	canReview: boolean;
 }
 
 export interface BookingEvent {
@@ -84,6 +131,36 @@ export const cancelBooking = (code: string, reason?: string) =>
 		auth: true
 	});
 
+export interface Alternatives {
+	date: string;
+	timeSlot: { id: number; label: string };
+	/** False when the date and slot have already passed. */
+	slotOpen: boolean;
+	/** Up to 5 other providers free in that date and slot, best rated first. */
+	items: ServiceItem[];
+}
+
+export const rescheduleBooking = (code: string, date: string, timeSlotId: number) =>
+	apiRequest<BookingDetail>(`/bookings/${encodeURIComponent(code)}/reschedule`, {
+		method: 'POST',
+		body: { date, timeSlotId },
+		auth: true
+	});
+
+export const reviewBooking = (code: string, rating: number, comment: string) =>
+	apiRequest<BookingDetail>(`/bookings/${encodeURIComponent(code)}/review`, {
+		method: 'POST',
+		body: { rating, comment },
+		auth: true
+	});
+
+export const getAlternatives = (code: string) =>
+	apiRequest<Alternatives>(`/bookings/${encodeURIComponent(code)}/alternatives`, { auth: true });
+
+/** The provider couldn't take it (declined or no answer): other providers can be suggested. */
+export const providerMissed = (b: Pick<Booking, 'status' | 'cancelCode'>) =>
+	b.status === 'cancelled' && (b.cancelCode === 'declined' || b.cancelCode === 'no_response');
+
 /** What the customer sees for each status. */
 export function statusLabel(b: Pick<Booking, 'status' | 'cancelCode'>): string {
 	switch (b.status) {
@@ -124,3 +201,15 @@ export const formatDate = (iso: string) =>
 /** e.g. '10:15 AM' */
 export const formatTime = (iso: string) =>
 	new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+
+/** e.g. '15 Dec, 10:15 AM' */
+export const formatDateTime = (iso: string) =>
+	new Date(iso).toLocaleString('en-IN', {
+		day: 'numeric',
+		month: 'short',
+		hour: '2-digit',
+		minute: '2-digit'
+	});
+
+/** 'tel:' link for an Indian mobile number. */
+export const telLink = (phone: string) => `tel:+91${phone.replace(/\D/g, '').slice(-10)}`;

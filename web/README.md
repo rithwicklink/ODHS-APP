@@ -57,7 +57,7 @@ needed). For sample services on your machine, load the dev-only demo data once:
   same provider and a **Book now** button. Fees and the cancellation window come from
   the city's settings in the API.
 - **Home** (`/dashboard`): category counts, most-booked services and top agencies.
-- **Slot selection** (`/slot-select?service=<slug>`): the next 6 days and that service's
+- **Slot selection** (`/slot-select?service=<slug>`): a scrollable strip of 30 days ahead and that service's
   time slots; slots that have passed, Express on later days, and slots where the provider
   is fully booked ("Full") can't be picked. The total includes the city's fees.
 - **Address:** slot selection lists your saved addresses and starts with the default one.
@@ -71,8 +71,26 @@ needed). For sample services on your machine, load the dev-only demo data once:
   confirmed, declined, didn't respond, cancelled, completed), the start code, Cancel
   (with an optional reason; a warning when it's late) and Book again. It refreshes every
   20 seconds, and the clock icon in the header shows a dot when you have upcoming bookings.
+  Completed jobs not yet rated show **Rate this service**.
+- **Booking page** (`/history/<code>`): timeline (booked, accepted, time changes, started,
+  completed, cancelled with who and why), visit details, start code, price breakdown and
+  payment, refreshed every 20 seconds. Actions:
+  - **Change date & time** (up to 2 times): while waiting it applies at once; once
+    confirmed the provider must accept, and until then the old time stays.
+  - **Call** the provider (and the assigned team member) while confirmed or in progress.
+  - **Other providers free at this time** after a decline or no answer, with **Book this
+    instead** (Confirm opens with the same date, slot, address and notes).
+  - **Rate this service** (1–5 stars and a comment, editable for 30 days); it appears on
+    the service page.
+  - **Receipt** (`/history/<code>/receipt`) for completed jobs: **Print / Save as PDF**
+    uses the browser's own print; marked "not a tax invoice".
+- **Status notices** on every signed-in page: accepted, couldn't take it, didn't respond,
+  started, completed, new time accepted or declined. Checked every 20 seconds; the browser
+  remembers what it last saw, so changes made while you were away show on your next visit.
 
 Code: `src/lib/api/catalogue.ts` and `src/lib/api/bookings.ts` (calls and types),
+`src/lib/components/` (DateStrip, RescheduleDialog, ReviewBox, StatusNotices),
+`src/lib/booking-timeline.ts`,
 `src/lib/state/booking.svelte.ts` (the booking being made), `src/lib/catalogue-style.ts` (icon and
 colour per category).
 

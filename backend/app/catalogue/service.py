@@ -5,7 +5,8 @@ verified partner, in a live city (the `catalogue_services` view, migration 033).
 
 Slot capacity: a partner can take as many bookings in one time slot as it has
 people (an individual: 1, an agency: its staff count). Cancelled bookings do
-not count. "Available today" means the service takes same-day bookings and at
+not count; the new slot of a pending reschedule request does (partner_slot_holds).
+"Available today" means the service takes same-day bookings and at
 least one of today's slots has not started yet and still has room.
 """
 
@@ -49,12 +50,10 @@ _AVAILABLE_TODAY_SQL = f"""
                     THEN {_LOCAL_NOW_SQL}::time < (SELECT max(ends_at) FROM time_slots WHERE is_active)
                     ELSE t.starts_at > {_LOCAL_NOW_SQL}::time END
            AND (SELECT count(*)
-                  FROM bookings b
-                  JOIN services bs ON bs.id = b.service_id
-                 WHERE bs.partner_id = p.id
-                   AND b.scheduled_date = {_LOCAL_NOW_SQL}::date
-                   AND b.time_slot_id = t.id
-                   AND b.status <> 'cancelled') < {_CAPACITY_SQL}
+                  FROM partner_slot_holds h
+                 WHERE h.partner_id = p.id
+                   AND h.scheduled_date = {_LOCAL_NOW_SQL}::date
+                   AND h.time_slot_id = t.id) < {_CAPACITY_SQL}
     ))
 """
 
@@ -358,11 +357,10 @@ async def service_time_slots(conn: AsyncConnection, slug: str, date: dt.date | N
         for r in await (
             await conn.execute(
                 """
-                SELECT b.time_slot_id, count(*) AS n
-                  FROM bookings b
-                  JOIN services bs ON bs.id = b.service_id
-                 WHERE bs.partner_id = %s AND b.scheduled_date = %s AND b.status <> 'cancelled'
-                 GROUP BY b.time_slot_id
+                SELECT time_slot_id, count(*) AS n
+                  FROM partner_slot_holds
+                 WHERE partner_id = %s AND scheduled_date = %s
+                 GROUP BY time_slot_id
                 """,
                 (service["partner_id"], date),
             )
@@ -376,3 +374,34 @@ async def service_time_slots(conn: AsyncConnection, slug: str, date: dt.date | N
         elif booked.get(slot["id"], 0) >= service["capacity"]:
             slot["available"], slot["reason"] = False, "full"
     return {"date": date, "slots": slots}
+
+
+async def similar_services(
+    conn: AsyncConnection, *, category_id: int, city_id: int, locality_id: int,
+    exclude_partner: Any, exclude_owner: Any, limit: int = 30,
+) -> list[dict[str, Any]]:
+    """Listed services of the same category from other partners who serve `locality_id`,
+    best rated first (for "other providers" after a decline)."""
+    cursor = await conn.execute(
+        f"""
+        SELECT {_SERVICE_COLUMNS} {_SERVICE_FROM}
+         WHERE s.category_id = %(category)s AND v.city_id = %(city)s
+           AND p.id <> %(partner)s AND p.owner_user_id <> %(owner)s
+           AND EXISTS (SELECT 1 FROM partner_service_areas a
+                        WHERE a.partner_id = p.id AND a.locality_id = %(locality)s)
+         ORDER BY rating DESC, reviews DESC, name
+         LIMIT %(limit)s
+        """,
+        {"category": category_id, "city": city_id, "partner": exclude_partner, "owner": exclude_owner,
+         "locality": locality_id, "limit": limit, "now": utcnow()},
+    )
+    return [_shape(row) for row in await cursor.fetchall()]
+
+
+async def slot_open(conn: AsyncConnection, timezone: str, date: dt.date, slot_id: int) -> bool:
+    """Whether a date + slot can still be booked by time alone (not started, within range)."""
+    try:
+        _, _, slots = await _slots_for_date(conn, timezone, date)
+    except ApiError:
+        return False
+    return any(s["id"] == slot_id and s["available"] for s in slots)

@@ -5,7 +5,7 @@ import { AppState } from 'react-native';
 import { partnerApi } from '@/api/client';
 import { ApiError } from '@/api/http';
 import { loadAccount } from '@/api/session';
-import { type JobTab, tabOf, usePartnerStore } from '@/store/usePartnerStore';
+import { type JobTab, rescheduleKey, tabOf, usePartnerStore } from '@/store/usePartnerStore';
 
 /** How often the app asks the server for new bookings while it is open. */
 export const POLL_SECONDS = 15;
@@ -19,8 +19,8 @@ export async function refreshJobs(...tabs: JobTab[]): Promise<void> {
 
 /**
  * While the app is open (and in the foreground), checks for new bookings and
- * changes to upcoming jobs every 15 seconds. A new booking vibrates the phone
- * and opens the request popup (JobOfferModal).
+ * changes to upcoming jobs every 15 seconds. A new booking or a customer's
+ * time-change request vibrates the phone and opens a popup (JobOfferModal).
  *
  * Push notifications (alerts while the app is closed) are a later step.
  */
@@ -34,9 +34,13 @@ export function useJobPings() {
 			const upcomingNow = new Set(usePartnerStore.getState().jobs.filter((j) => tabOf(j) === 'upcoming').map((j) => j.id));
 			// an upcoming job left the list: completed, or cancelled by the customer or Need
 			if (upcomingBefore.some((id) => !upcomingNow.has(id))) await refreshJobs('completed', 'cancelled');
-			const offers = usePartnerStore.getState().jobs.filter((j) => j.status === 'Offered');
-			const ids = new Set(offers.map((j) => j.id));
-			if (seen.current && offers.some((j) => !seen.current!.has(j.id))) {
+			// new bookings and new time-change requests both buzz the phone
+			const jobs = usePartnerStore.getState().jobs;
+			const ids = new Set([
+				...jobs.filter((j) => j.status === 'Offered').map((j) => j.id),
+				...jobs.filter((j) => j.pendingReschedule).map(rescheduleKey)
+			]);
+			if (seen.current && [...ids].some((id) => !seen.current!.has(id))) {
 				Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
 			}
 			seen.current = ids;

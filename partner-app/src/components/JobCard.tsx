@@ -9,7 +9,11 @@ import { formatINR, formatJobDate } from '@/utils/format';
 type Tone = 'neutral' | 'accent' | 'success' | 'danger' | 'info';
 
 /** Badge text and colour for a job, including why it was cancelled. */
-export function jobBadge(job: Pick<Job, 'status' | 'cancelCode'>): { label: string; tone: Tone } {
+export function jobBadge(job: Pick<Job, 'status' | 'cancelCode'> & { pendingReschedule?: Job['pendingReschedule'] }): {
+	label: string;
+	tone: Tone;
+} {
+	if (job.status === 'Accepted' && job.pendingReschedule) return { label: 'New time asked', tone: 'accent' };
 	switch (job.status) {
 		case 'Offered':
 			return { label: 'New request', tone: 'accent' };

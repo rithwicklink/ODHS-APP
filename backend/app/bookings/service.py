@@ -14,6 +14,13 @@ Flow
    -> 'completed' ("Pay after service" becomes 'collected').
 5. The customer can cancel while 'searching' or 'accepted'. Inside the free
    cancellation window it is allowed but marked `late_cancellation`.
+6. The customer can change the date and slot up to 2 times (migration 037).
+   While 'searching' it applies at once and the answer window starts again;
+   once 'accepted' it is a request the partner accepts or declines (no answer =
+   expired), allowed until the free-cancellation time. The old time stays until
+   the partner accepts; the new slot is held meanwhile.
+7. A completed booking can be rated (1-5 stars, optional comment) and the
+   review edited for 30 days.
 
 All times come from `catalogue.service.utcnow()` so tests can freeze the clock.
 """
@@ -37,6 +44,9 @@ PartnerTab = Literal["new", "upcoming", "completed", "cancelled"]
 
 MAX_START_CODE_ATTEMPTS = 5
 EXPRESS_ARRIVAL = dt.timedelta(minutes=60)
+MAX_RESCHEDULES = 2
+REVIEW_EDIT_WINDOW = dt.timedelta(days=30)
+MAX_ALTERNATIVES = 5
 
 
 def _now() -> dt.datetime:
@@ -54,10 +64,18 @@ async def _set_actor(conn: AsyncConnection, actor: str, user_id: uuid.UUID | Non
 
 async def expire_offers(conn: AsyncConnection, now: dt.datetime | None = None) -> int:
     """Close offers the partner did not answer in time and cancel their bookings
-    ('no_response'). Returns how many bookings were cancelled."""
+    ('no_response'), and expire unanswered reschedule requests (the booking keeps
+    its old time). Returns how many bookings were cancelled."""
     now = now or _now()
     async with conn.transaction():
         await _set_actor(conn, "system", None)
+        await conn.execute(
+            """
+            UPDATE booking_reschedules SET status = 'expired', responded_at = %(now)s
+             WHERE status = 'pending' AND expires_at <= %(now)s
+            """,
+            {"now": now},
+        )
         cursor = await conn.execute(
             """
             WITH expired AS (
@@ -84,7 +102,8 @@ _BOOKING_SELECT = """
            b.cancelled_by::text AS cancelled_by,
            s.slug AS service_slug, b.service_name, sc.name AS category, sc.code AS category_code,
            p.id AS partner_id, p.business_name AS provider_name, initcap(p.provider_type::text) AS provider_type,
-           p.owner_user_id AS partner_owner_id,
+           p.owner_user_id AS partner_owner_id, p.phone::text AS provider_phone,
+           b.service_id, b.category_id, b.city_id, b.locality_id, b.address_id, b.reschedule_count,
            b.scheduled_date, t.id AS slot_id, t.label AS slot_label, t.is_express, t.starts_at, t.ends_at,
            b.location_type::text AS location_type, b.address_text, l.name AS locality, b.notes,
            b.contact_phone::text AS contact_phone,
@@ -94,8 +113,10 @@ _BOOKING_SELECT = """
            b.payment_method::text AS payment_method, b.payment_status::text AS payment_status,
            b.start_otp, b.start_otp_attempts,
            b.customer_id, cu.full_name AS customer_name,
-           tm.name AS assigned_member,
-           ci.timezone, ci.free_cancellation_hours,
+           tm.name AS assigned_member, tm.phone::text AS member_phone,
+           ci.timezone, ci.free_cancellation_hours, ci.offer_timeout_minutes,
+           rv.rating AS review_rating, rv.comment AS review_comment,
+           rv.created_at AS review_created_at, rv.updated_at AS review_updated_at,
            o.expires_at AS respond_by,
            b.created_at, b.accepted_at, b.started_at, b.completed_at, b.cancelled_at
       FROM bookings b
@@ -108,6 +129,7 @@ _BOOKING_SELECT = """
       LEFT JOIN localities l      ON l.id = b.locality_id
       LEFT JOIN team_members tm   ON tm.id = b.assigned_member_id
       LEFT JOIN booking_offers o  ON o.booking_id = b.id AND o.partner_id = p.id AND o.status = 'offered'
+      LEFT JOIN reviews rv        ON rv.booking_id = b.id
 """
 
 _UPCOMING = ("searching", "accepted", "in_progress")
@@ -125,7 +147,7 @@ def _free_cancellation_until(row: dict[str, Any]) -> dt.datetime:
     return _slot_start(row) - dt.timedelta(hours=row["free_cancellation_hours"])
 
 
-def _common(row: dict[str, Any]) -> dict[str, Any]:
+def _common(row: dict[str, Any], reschedules: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "code": row["code"],
         "status": row["status"],
@@ -155,20 +177,57 @@ def _common(row: dict[str, Any]) -> dict[str, Any]:
         "started_at": row["started_at"],
         "completed_at": row["completed_at"],
         "cancelled_at": row["cancelled_at"],
+        "reschedules": reschedules,
+        "pending_reschedule": next((r for r in reschedules if r["status"] == "pending"), None),
     }
 
 
-def _customer_view(row: dict[str, Any]) -> dict[str, Any]:
+def _reschedule_block(row: dict[str, Any], reschedules: list[dict[str, Any]], now: dt.datetime) -> str | None:
+    """Why the customer can't change the time now (an error code), or None if they can."""
+    if row["status"] not in ("searching", "accepted"):
+        return "cannot_reschedule"
+    if any(r["status"] == "pending" for r in reschedules):
+        return "reschedule_pending"
+    if row["reschedule_count"] >= MAX_RESCHEDULES:
+        return "reschedule_limit"
+    if row["status"] == "accepted" and now > _free_cancellation_until(row):
+        return "reschedule_closed"
+    return None
+
+
+def _review_open(row: dict[str, Any], now: dt.datetime) -> bool:
+    return row["status"] == "completed" and now <= row["completed_at"] + REVIEW_EDIT_WINDOW
+
+
+def _customer_view(row: dict[str, Any], reschedules: list[dict[str, Any]], now: dt.datetime) -> dict[str, Any]:
     can_cancel = row["status"] in ("searching", "accepted")
+    # the provider's phone (and the assigned member's) while the job is on
+    on_job = row["status"] in ("accepted", "in_progress")
+    review = None
+    if row["review_rating"] is not None:
+        review = {
+            "rating": row["review_rating"], "comment": row["review_comment"],
+            "created_at": row["review_created_at"], "updated_at": row["review_updated_at"],
+            "editable_until": row["completed_at"] + REVIEW_EDIT_WINDOW,
+        }
     return {
-        **_common(row),
-        "provider": {"name": row["provider_name"], "type": row["provider_type"]},
-        "address": {"location_type": row["location_type"], "text": row["address_text"], "locality": row["locality"]},
+        **_common(row, reschedules),
+        "provider": {
+            "name": row["provider_name"], "type": row["provider_type"],
+            "phone": row["provider_phone"] if on_job else None,
+            "member_phone": row["member_phone"] if on_job else None,
+        },
+        "address": {"id": row["address_id"], "location_type": row["location_type"], "text": row["address_text"],
+                    "locality": row["locality"]},
         "contact_phone": row["contact_phone"],
         # the customer reads this out to the professional to start the job
         "start_otp": row["start_otp"] if row["status"] in _UPCOMING else None,
         "can_cancel": can_cancel,
         "free_cancellation_until": _free_cancellation_until(row) if can_cancel else None,
+        "can_reschedule": _reschedule_block(row, reschedules, now) is None,
+        "reschedules_left": max(0, MAX_RESCHEDULES - row["reschedule_count"]),
+        "review": review,
+        "can_review": _review_open(row, now),
     }
 
 
@@ -176,11 +235,11 @@ def _first_name(full_name: str | None) -> str:
     return (full_name or "").split()[0] if (full_name or "").split() else "Customer"
 
 
-def _partner_view(row: dict[str, Any]) -> dict[str, Any]:
+def _partner_view(row: dict[str, Any], reschedules: list[dict[str, Any]]) -> dict[str, Any]:
     # address and phone only once the partner has taken the job
     revealed = row["status"] in ("accepted", "in_progress", "completed")
     return {
-        **_common(row),
+        **_common(row, reschedules),
         "customer": {
             "name": row["customer_name"] or "Customer" if revealed else _first_name(row["customer_name"]),
             "phone": row["contact_phone"] if revealed else None,
@@ -191,6 +250,40 @@ def _partner_view(row: dict[str, Any]) -> dict[str, Any]:
         "partner_earning": row["partner_earning"],
         "start_code_attempts_left": max(0, MAX_START_CODE_ATTEMPTS - row["start_otp_attempts"]),
     }
+
+
+async def _reschedules(conn: AsyncConnection, booking_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[dict[str, Any]]]:
+    """Reschedules of these bookings, oldest first, by booking id."""
+    found: dict[uuid.UUID, list[dict[str, Any]]] = {booking_id: [] for booking_id in booking_ids}
+    if not booking_ids:
+        return found
+    cursor = await conn.execute(
+        """
+        SELECT r.booking_id, r.status, r.from_date, f.label AS from_slot, r.to_date, t.label AS to_slot,
+               r.to_slot_id, r.requested_at, CASE WHEN r.status = 'pending' THEN r.expires_at END AS respond_by,
+               r.responded_at, r.reason
+          FROM booking_reschedules r
+          JOIN time_slots f ON f.id = r.from_slot_id
+          JOIN time_slots t ON t.id = r.to_slot_id
+         WHERE r.booking_id = ANY(%s)
+         ORDER BY r.id
+        """,
+        (booking_ids,),
+    )
+    for r in await cursor.fetchall():
+        found[r.pop("booking_id")].append(r)
+    return found
+
+
+async def _customer_views(conn: AsyncConnection, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    now = _now()
+    reschedules = await _reschedules(conn, [row["id"] for row in rows])
+    return [_customer_view(row, reschedules[row["id"]], now) for row in rows]
+
+
+async def _partner_views(conn: AsyncConnection, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    reschedules = await _reschedules(conn, [row["id"] for row in rows])
+    return [_partner_view(row, reschedules[row["id"]]) for row in rows]
 
 
 async def _events(conn: AsyncConnection, booking_id: uuid.UUID) -> list[dict[str, Any]]:
@@ -240,14 +333,15 @@ async def list_customer_bookings(
         _BOOKING_SELECT + f" WHERE b.customer_id = %(user)s AND {where} ORDER BY {order} LIMIT %(limit)s OFFSET %(offset)s",
         params,
     )
-    items = [_customer_view(row) for row in await cursor.fetchall()]
+    items = await _customer_views(conn, await cursor.fetchall())
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
 async def get_customer_booking(conn: AsyncConnection, user_id: uuid.UUID, code: str) -> dict[str, Any]:
     await expire_offers(conn)
     row = await _customer_booking(conn, user_id, code)
-    return {**_customer_view(row), "events": await _events(conn, row["id"])}
+    (view,) = await _customer_views(conn, [row])
+    return {**view, "events": await _events(conn, row["id"])}
 
 
 # --- booking ---------------------------------------------------------------------
@@ -409,6 +503,7 @@ async def cancel_booking(conn: AsyncConnection, user_id: uuid.UUID, code: str, r
             """,
             (now, row["id"]),
         )
+        await _withdraw_reschedule(conn, row["id"], now)
         await conn.execute(
             """
             UPDATE bookings
@@ -458,7 +553,7 @@ async def list_partner_jobs(
         + f" WHERE p.id = %(partner)s AND {where} ORDER BY {order} LIMIT %(limit)s OFFSET %(offset)s",
         params,
     )
-    items = [_partner_view(row) for row in await cursor.fetchall()]
+    items = await _partner_views(conn, await cursor.fetchall())
     count_sql = (
         "SELECT count(*) AS n FROM bookings b JOIN services s ON s.id = b.service_id"
         " LEFT JOIN booking_offers o ON o.booking_id = b.id AND o.partner_id = s.partner_id AND o.status = 'offered'"
@@ -484,7 +579,8 @@ async def get_partner_job(conn: AsyncConnection, user_id: uuid.UUID, code: str) 
     partner = await partner_of(conn, user_id)
     await expire_offers(conn)
     row = await _partner_job(conn, partner["id"], code)
-    return {**_partner_view(row), "events": await _events(conn, row["id"])}
+    (view,) = await _partner_views(conn, [row])
+    return {**view, "events": await _events(conn, row["id"])}
 
 
 def _wrong_status(row: dict[str, Any], action: str) -> ApiError:
@@ -576,6 +672,7 @@ async def start_job(conn: AsyncConnection, user_id: uuid.UUID, code: str, start_
             await conn.execute(
                 "UPDATE bookings SET status = 'in_progress', started_at = %s WHERE id = %s", (now, row["id"])
             )
+            await _withdraw_reschedule(conn, row["id"], now)
     if wrong:
         raise wrong  # raised after the transaction so the attempt count is saved
     return await get_partner_job(conn, user_id, code)
@@ -599,3 +696,195 @@ async def complete_job(conn: AsyncConnection, user_id: uuid.UUID, code: str) -> 
             (now, row["id"]),
         )
     return await get_partner_job(conn, user_id, code)
+
+
+# --- reschedule ---------------------------------------------------------------------
+
+_RESCHEDULE_ERRORS = {
+    "cannot_reschedule": "This booking's time can't be changed now",
+    "reschedule_pending": "Your earlier time change is still waiting for the provider",
+    "reschedule_limit": f"You can change the time of a booking up to {MAX_RESCHEDULES} times",
+    "reschedule_closed": "It's too close to the visit to change the time. You can still cancel.",
+}
+
+_SLOT_MESSAGES = {
+    "full": "The provider is fully booked in this slot. Please pick another time.",
+    "past": "This time slot has already started. Please pick a later one.",
+    "no_same_day": "This service takes bookings from tomorrow.",
+    "express_today_only": "Express is only for today.",
+}
+
+
+async def _withdraw_reschedule(conn: AsyncConnection, booking_id: uuid.UUID, now: dt.datetime) -> None:
+    """Close an open time-change request (the booking was cancelled or started)."""
+    await conn.execute(
+        "UPDATE booking_reschedules SET status = 'withdrawn', responded_at = %s WHERE booking_id = %s AND status = 'pending'",
+        (now, booking_id),
+    )
+
+
+async def reschedule_booking(
+    conn: AsyncConnection, user_id: uuid.UUID, code: str, *, date: dt.date, time_slot_id: int
+) -> dict[str, Any]:
+    now = _now()
+    await expire_offers(conn, now)
+    async with conn.transaction():
+        await _set_actor(conn, "customer", user_id)
+        row = await _customer_booking(conn, user_id, code, lock=True)
+        reschedules = (await _reschedules(conn, [row["id"]]))[row["id"]]
+        blocked = _reschedule_block(row, reschedules, now)
+        if blocked:
+            raise ApiError(409, blocked, _RESCHEDULE_ERRORS[blocked], status=row["status"])
+        if (date, time_slot_id) == (row["scheduled_date"], row["slot_id"]):
+            raise ApiError(422, "same_time", "This is already the booked time. Pick another date or slot.")
+
+        # one booking change at a time per partner, as when booking
+        await conn.execute("SELECT 1 FROM partners WHERE id = %s FOR UPDATE", (row["partner_id"],))
+        slots = await catalogue.service_time_slots(conn, row["service_slug"], date)
+        slot = next((s for s in slots["slots"] if s["id"] == time_slot_id), None)
+        if slot is None:
+            raise ApiError(422, "invalid_time_slot", "Choose one of the listed time slots", field="timeSlotId")
+        if slot["is_express"]:
+            raise ApiError(422, "express_not_allowed", "Pick a time slot. Express can't be used to change the time.",
+                           field="timeSlotId")
+        if not slot["available"]:
+            raise ApiError(409, "slot_unavailable", _SLOT_MESSAGES.get(slot["reason"], "This slot can't be booked"),
+                           reason=slot["reason"])
+
+        start = dt.datetime.combine(slots["date"], slot["starts_at"], ZoneInfo(row["timezone"])).astimezone(dt.UTC)
+        respond_by = min(now + dt.timedelta(minutes=row["offer_timeout_minutes"]), start)
+        if row["status"] == "searching":
+            # not accepted yet: change at once, and give the provider a fresh answer window
+            await conn.execute(
+                """
+                INSERT INTO booking_reschedules (booking_id, from_date, from_slot_id, to_date, to_slot_id, status,
+                                                 requested_at, responded_at)
+                VALUES (%s, %s, %s, %s, %s, 'applied', %s, %s)
+                """,
+                (row["id"], row["scheduled_date"], row["slot_id"], slots["date"], time_slot_id, now, now),
+            )
+            await conn.execute(
+                """
+                UPDATE bookings SET scheduled_date = %s, time_slot_id = %s, reschedule_count = reschedule_count + 1
+                 WHERE id = %s
+                """,
+                (slots["date"], time_slot_id, row["id"]),
+            )
+            await conn.execute(
+                """
+                UPDATE booking_offers SET offered_at = %s, expires_at = %s
+                 WHERE booking_id = %s AND status = 'offered'
+                """,
+                (now, respond_by, row["id"]),
+            )
+        else:
+            # accepted: ask the provider; the booking keeps its time until they accept
+            await conn.execute(
+                """
+                INSERT INTO booking_reschedules (booking_id, from_date, from_slot_id, to_date, to_slot_id, status,
+                                                 requested_at, expires_at)
+                VALUES (%s, %s, %s, %s, %s, 'pending', %s, %s)
+                """,
+                (row["id"], row["scheduled_date"], row["slot_id"], slots["date"], time_slot_id, now, respond_by),
+            )
+            await conn.execute(
+                "UPDATE bookings SET reschedule_count = reschedule_count + 1 WHERE id = %s", (row["id"],)
+            )
+    return await get_customer_booking(conn, user_id, code)
+
+
+async def answer_reschedule(
+    conn: AsyncConnection, user_id: uuid.UUID, code: str, *, accept: bool, reason: str | None = None
+) -> dict[str, Any]:
+    """The partner accepts (the booking moves) or declines (it keeps its time) a time change."""
+    partner = await partner_of(conn, user_id)
+    now = _now()
+    await expire_offers(conn, now)
+    async with conn.transaction():
+        await _set_actor(conn, "partner", user_id)
+        row = await _partner_job(conn, partner["id"], code, lock=True)
+        request = await (
+            await conn.execute(
+                """
+                SELECT id, status, to_date, to_slot_id FROM booking_reschedules
+                 WHERE booking_id = %s ORDER BY id DESC LIMIT 1 FOR UPDATE
+                """,
+                (row["id"],),
+            )
+        ).fetchone()
+        if request is None or request["status"] != "pending":
+            if request is not None and request["status"] == "expired":
+                raise ApiError(409, "reschedule_expired", "The time to answer this change has passed")
+            raise ApiError(409, "no_reschedule_request", "There's no time change waiting for your answer")
+        if accept:
+            await conn.execute(
+                "UPDATE booking_reschedules SET status = 'accepted', responded_at = %s WHERE id = %s",
+                (now, request["id"]),
+            )
+            await conn.execute(
+                "UPDATE bookings SET scheduled_date = %s, time_slot_id = %s WHERE id = %s",
+                (request["to_date"], request["to_slot_id"], row["id"]),
+            )
+        else:
+            await conn.execute(
+                "UPDATE booking_reschedules SET status = 'declined', responded_at = %s, reason = %s WHERE id = %s",
+                (now, (reason or "").strip() or None, request["id"]),
+            )
+    return await get_partner_job(conn, user_id, code)
+
+
+# --- review ---------------------------------------------------------------------------
+
+
+async def review_booking(
+    conn: AsyncConnection, user_id: uuid.UUID, code: str, *, rating: int, comment: str
+) -> dict[str, Any]:
+    """Add or change the customer's review of a completed booking (for 30 days)."""
+    now = _now()
+    async with conn.transaction():
+        row = await _customer_booking(conn, user_id, code, lock=True)
+        if row["status"] != "completed":
+            raise ApiError(409, "cannot_review", "You can rate a booking once the job is completed",
+                           status=row["status"])
+        if not _review_open(row, now):
+            raise ApiError(409, "review_locked", "Reviews can be added or changed up to 30 days after the job")
+        await conn.execute(
+            """
+            INSERT INTO reviews (booking_id, customer_id, partner_id, service_id, rating, comment, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (booking_id) DO UPDATE SET rating = EXCLUDED.rating, comment = EXCLUDED.comment
+            """,
+            (row["id"], user_id, row["partner_id"], row["service_id"], rating, comment.strip() or None, now),
+        )
+    return await get_customer_booking(conn, user_id, code)
+
+
+# --- other providers ------------------------------------------------------------------
+
+
+async def booking_alternatives(conn: AsyncConnection, user_id: uuid.UUID, code: str) -> dict[str, Any]:
+    """After the provider declined or did not answer: up to 5 other providers of the
+    same kind of service who serve the address's area and are free in the same date and slot."""
+    await expire_offers(conn)
+    row = await _customer_booking(conn, user_id, code)
+    if row["status"] != "cancelled" or row["cancel_code"] not in ("declined", "no_response"):
+        raise ApiError(409, "no_alternatives", "Other providers are suggested when a provider can't take a booking")
+    result = {
+        "date": row["scheduled_date"],
+        "time_slot": {"id": row["slot_id"], "label": row["slot_label"]},
+        "slot_open": await catalogue.slot_open(conn, row["timezone"], row["scheduled_date"], row["slot_id"]),
+        "items": [],
+    }
+    if not result["slot_open"] or row["locality_id"] is None:
+        return result
+    candidates = await catalogue.similar_services(
+        conn, category_id=row["category_id"], city_id=row["city_id"], locality_id=row["locality_id"],
+        exclude_partner=row["partner_id"], exclude_owner=user_id,
+    )
+    for service in candidates:
+        slots = await catalogue.service_time_slots(conn, service["id"], row["scheduled_date"])
+        if any(s["id"] == row["slot_id"] and s["available"] for s in slots["slots"]):
+            result["items"].append(service)
+            if len(result["items"]) == MAX_ALTERNATIVES:
+                break
+    return result

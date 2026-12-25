@@ -23,6 +23,11 @@ export const acceptJob = (code: string, memberId?: string) => act(() => partnerA
 export const declineJob = (code: string, reason?: string) => act(() => partnerApi.decline(code, reason));
 export const startJob = (code: string, startCode: string) => act(() => partnerApi.start(code, startCode));
 export const completeJob = (code: string) => act(() => partnerApi.complete(code));
+export const acceptReschedule = (code: string) => act(() => partnerApi.acceptReschedule(code));
+export const declineReschedule = (code: string, reason?: string) => act(() => partnerApi.declineReschedule(code, reason));
 
 /** Reasons offered when declining (free text is not needed on a phone). */
 export const DECLINE_REASONS = ['Not available at that time', 'Too far from me', 'Fully booked', 'Other'] as const;
+
+/** Reasons offered when keeping the original time. */
+export const RESCHEDULE_DECLINE_REASONS = ['Not available at the new time', 'Fully booked then', 'Other'] as const;
